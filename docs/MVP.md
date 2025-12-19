@@ -54,3 +54,19 @@ Output:
 ```
 ACTION_EXECUTED
 ```
+
+## Digital Spirituality Guardian (Chrome Extension MVP)
+Location:
+`digital_spirituality_extension/`
+
+What it does:
+- Tracks time by domain in `chrome.storage.local`.
+- Detects attention patterns (ad-like DOM signals) on attention economy domains.
+- Shows a banner + overlay intervention when risk is detected.
+- Exposes a popup dashboard with time, risk level, and reflection prompt.
+
+Quick test:
+1. Load the extension via `chrome://extensions` → Developer Mode → Load unpacked.
+2. Select `digital_spirituality_extension/`.
+3. Visit `https://www.youtube.com` and wait 5 seconds for the scan.
+4. Open the extension popup to verify time + alerts + risk level.

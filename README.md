@@ -92,12 +92,12 @@ python3 interfaces/api/server.py
 
 Grant data consent (for actions that declare data_sources):
 ```
-./clients/jarvos.py consent grant --data-source calendar --purpose "start focus" --scope focus --retention session --from watch
+./clients/jarvos.py consent grant --data-source calendar --action-name FOCUS_START --purpose "start focus" --scope focus --retention-seconds 3600 --from watch
 ```
 
 Request a level 2 action (confirmation required):
 ```
-./clients/jarvos.py focus start --level 2 --from headset --purpose "start focus" --scope focus --retention session
+./clients/jarvos.py focus start --level 2 --from headset --purpose "start focus" --scope focus --retention-seconds 3600
 ```
 
 Confirm it from a separate channel:
@@ -150,6 +150,7 @@ python3 -m unittest discover -s tests
 - `tests/`: unit and integration tests
 - `docs/`: architecture, flows, MVP, and testing
 - `protocols/`: event and protocol notes
+- `digital_spirituality_extension/`: Chrome Extension MVP (tracking + risk + intervention)
 - `VERSION`: project version marker
 
 ## Documentation Index

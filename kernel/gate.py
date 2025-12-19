@@ -19,6 +19,7 @@ from kernel.state import STATE
 from kernel.confirm import ConfirmationManager
 from kernel.consent import ConsentRegistry
 from kernel.schema import validate_action_schema
+from kernel.resonance import ResonanceGate
 from kernel.channels import CHANNELS
 from typing import Optional
 
@@ -36,6 +37,7 @@ class ActionGate:
         # Confirmation + consent manager
         self.confirm = ConfirmationManager(ttl_seconds=300, level3_delay_seconds=5)
         self.consent = ConsentRegistry()
+        self.resonance = ResonanceGate()
 
         # Subscribe to governed events
         self.bus.subscribe("ACTION_REQUESTED", self.on_action_requested)
@@ -64,23 +66,43 @@ class ActionGate:
     def _allowed_in_sanctuary(self, action: dict) -> bool:
         """
         Sanctuary doctrine (v0.1):
-        - Allow safety-critical actions
-        - Allow sanctuary toggles and status queries
-        - Allow high privilege actions (>= 2) because they require explicit confirmation/consent anyway
+        Allowlist only:
+        - SANCTUARY_TOGGLE (and legacy TOGGLE_SANCTUARY)
+        - AUDIT_READ
+        - CONSENT_REVOKE
         """
         name = action.get("name", "")
-        privilege = action.get("privilege_level", 0)
+        return name in {"SANCTUARY_TOGGLE", "TOGGLE_SANCTUARY", "AUDIT_READ", "CONSENT_REVOKE"}
 
-        if action.get("safety_critical") is True:
-            return True
+    def _action_context(self, action: Optional[dict]) -> dict:
+        if not isinstance(action, dict):
+            return {}
+        return {
+            "name": action.get("name"),
+            "privilege_level": action.get("privilege_level"),
+            "channel": action.get("channel"),
+            "purpose": action.get("purpose"),
+            "scope": action.get("scope"),
+            "retention_seconds": action.get("retention_seconds"),
+            "confidence": action.get("confidence"),
+            "uncertainty": action.get("uncertainty"),
+            "data_sources": action.get("data_sources"),
+        }
 
-        if name in ("TOGGLE_SANCTUARY", "GET_STATUS"):
-            return True
-
-        if privilege >= 2:
-            return True
-
-        return False
+    def _publish_event(
+        self,
+        event_type: str,
+        payload: dict,
+        action: Optional[dict] = None,
+        evaluation: Optional[dict] = None,
+    ):
+        if action is not None:
+            payload.setdefault("action", action)
+            payload["action_context"] = self._action_context(action)
+        if evaluation is not None:
+            payload["evaluation"] = evaluation
+        self.bus.publish(event_type, payload)
+        write_audit(self.audit_log_path, event_type, payload)
 
     # ---------- Channel enforcement helpers ----------
 
@@ -97,24 +119,24 @@ class ActionGate:
         channel = (action.get("channel") or "").strip()
         if not channel:
             event_type = "ACTION_REFUSED"
-            payload = {"action": action, "reason": "Missing channel (required for privilege >= 2)"}
-            self.bus.publish(event_type, payload)
-            write_audit(self.audit_log_path, event_type, payload)
+            payload = {"reason": "Missing channel (required for privilege >= 2)"}
+            evaluation = {"allowed": False, "reason": payload["reason"], "gate": "ChannelPolicy"}
+            self._publish_event(event_type, payload, action=action, evaluation=evaluation)
             return False
 
         channel_policy = CHANNELS.get(channel)
         if channel_policy is None:
             event_type = "ACTION_REFUSED"
-            payload = {"action": action, "reason": f"Unknown channel '{channel}'"}
-            self.bus.publish(event_type, payload)
-            write_audit(self.audit_log_path, event_type, payload)
+            payload = {"reason": f"Unknown channel '{channel}'"}
+            evaluation = {"allowed": False, "reason": payload["reason"], "gate": "ChannelPolicy"}
+            self._publish_event(event_type, payload, action=action, evaluation=evaluation)
             return False
 
         if channel_policy.get("can_request") is not True:
             event_type = "ACTION_REFUSED"
-            payload = {"action": action, "reason": f"Channel '{channel}' is not allowed to request actions"}
-            self.bus.publish(event_type, payload)
-            write_audit(self.audit_log_path, event_type, payload)
+            payload = {"reason": f"Channel '{channel}' is not allowed to request actions"}
+            evaluation = {"allowed": False, "reason": payload["reason"], "gate": "ChannelPolicy"}
+            self._publish_event(event_type, payload, action=action, evaluation=evaluation)
             return False
 
         return True
@@ -135,24 +157,24 @@ class ActionGate:
         ch = (channel or "").strip()
         if not ch:
             event_type = "ACTION_REFUSED"
-            out = {"action": action, "reason": f"Missing channel for {purpose}".strip(), "token": token}
-            self.bus.publish(event_type, out)
-            write_audit(self.audit_log_path, event_type, out)
+            out = {"reason": f"Missing channel for {purpose}".strip(), "token": token}
+            evaluation = {"allowed": False, "reason": out["reason"], "gate": "ChannelPolicy"}
+            self._publish_event(event_type, out, action=action, evaluation=evaluation)
             return False
 
         ch_policy = CHANNELS.get(ch)
         if ch_policy is None:
             event_type = "ACTION_REFUSED"
-            out = {"action": action, "reason": f"Unknown channel '{ch}'", "token": token}
-            self.bus.publish(event_type, out)
-            write_audit(self.audit_log_path, event_type, out)
+            out = {"reason": f"Unknown channel '{ch}'", "token": token}
+            evaluation = {"allowed": False, "reason": out["reason"], "gate": "ChannelPolicy"}
+            self._publish_event(event_type, out, action=action, evaluation=evaluation)
             return False
 
         if ch_policy.get("can_confirm") is not True:
             event_type = "ACTION_REFUSED"
-            out = {"action": action, "reason": f"Channel '{ch}' is not allowed to confirm", "token": token}
-            self.bus.publish(event_type, out)
-            write_audit(self.audit_log_path, event_type, out)
+            out = {"reason": f"Channel '{ch}' is not allowed to confirm", "token": token}
+            evaluation = {"allowed": False, "reason": out["reason"], "gate": "ChannelPolicy"}
+            self._publish_event(event_type, out, action=action, evaluation=evaluation)
             return False
 
         return True
@@ -162,22 +184,31 @@ class ActionGate:
     def on_action_requested(self, action: dict):
         """
         action example:
-            {"name": "FOCUS_START", "privilege_level": 2, "channel": "headset"}
+            {
+              "name": "FOCUS_START",
+              "privilege_level": 2,
+              "channel": "headset",
+              "purpose": "start focus",
+              "scope": "focus",
+              "retention_seconds": 3600,
+              "confidence": 0.9,
+              "data_sources": []
+            }
         """
         ok, reason = validate_action_schema(action)
         if not ok:
             event_type = "ACTION_REFUSED"
-            payload = {"action": action, "reason": reason}
-            self.bus.publish(event_type, payload)
-            write_audit(self.audit_log_path, event_type, payload)
+            payload = {"reason": reason}
+            evaluation = {"allowed": False, "reason": reason, "gate": "Schema"}
+            self._publish_event(event_type, payload, action=action, evaluation=evaluation)
             return
 
         # 1) Sanctuary gate (global constitutional state)
         if STATE.sanctuary_enabled and not self._allowed_in_sanctuary(action):
             event_type = "ACTION_REFUSED"
-            payload = {"action": action, "reason": "Refused: Sanctuary Mode is enabled"}
-            self.bus.publish(event_type, payload)
-            write_audit(self.audit_log_path, event_type, payload)
+            payload = {"reason": "Refused: Sanctuary Mode is enabled"}
+            evaluation = {"allowed": False, "reason": payload["reason"], "gate": "Sanctuary"}
+            self._publish_event(event_type, payload, action=action, evaluation=evaluation)
             return
 
         # 2) Privilege escalation BEFORE execution (+ requester channel gate for >=2)
@@ -185,16 +216,26 @@ class ActionGate:
         if privilege >= 2:
             if not self._require_request_channel(action):
                 return
+            resonance_decision = self.resonance.evaluate(action)
+            if not resonance_decision.get("allowed", False):
+                event_type = "ACTION_REFUSED"
+                payload = {"reason": resonance_decision.get("reason", "Refused by resonance gate")}
+                evaluation = {
+                    "allowed": False,
+                    "reason": payload["reason"],
+                    "gate": "Resonance",
+                    "confidence": resonance_decision.get("confidence"),
+                }
+                self._publish_event(event_type, payload, action=action, evaluation=evaluation)
+                return
             consent_ok, missing = self.consent.check_required(action)
             if not consent_ok:
                 event_type = "DATA_CONSENT_REQUIRED"
                 payload = {
-                    "action": action,
                     "missing_data_sources": missing,
                     "reason": "Consent required for data sources",
                 }
-                self.bus.publish(event_type, payload)
-                write_audit(self.audit_log_path, event_type, payload)
+                self._publish_event(event_type, payload, action=action)
                 return
 
         # 3) Level 3: consent + delay + confirmation
@@ -202,7 +243,6 @@ class ActionGate:
             token = self.confirm.create_token(action, level=3)
             event_type = "CONSENT_REQUIRED"
             payload = {
-                "action": action,
                 "token": token,
                 "reason": "Level 3 requires consent declaration + delay + confirmation",
                 "ttl_seconds": self.confirm.ttl_seconds,
@@ -210,8 +250,7 @@ class ActionGate:
                 "required": ["purpose", "statement"],
                 "statement_hint": "Include: I consent",
             }
-            self.bus.publish(event_type, payload)
-            write_audit(self.audit_log_path, event_type, payload)
+            self._publish_event(event_type, payload, action=action)
             return
 
         # 4) Level 2: confirmation required
@@ -219,13 +258,11 @@ class ActionGate:
             token = self.confirm.create_token(action, level=2)
             event_type = "CONFIRMATION_REQUIRED"
             payload = {
-                "action": action,
                 "token": token,
                 "reason": "Privilege level requires confirmation",
                 "ttl_seconds": self.confirm.ttl_seconds,
             }
-            self.bus.publish(event_type, payload)
-            write_audit(self.audit_log_path, event_type, payload)
+            self._publish_event(event_type, payload, action=action)
             return
 
         # 5) Policy gate (Level 0-1: executes immediately after policy)
@@ -251,9 +288,9 @@ class ActionGate:
         record = self.confirm.get_record(token)
         if record is None:
             event_type = "ACTION_REFUSED"
-            out = {"action": None, "reason": "Consent invalid or expired", "token": token}
-            self.bus.publish(event_type, out)
-            write_audit(self.audit_log_path, event_type, out)
+            out = {"reason": "Consent invalid or expired", "token": token}
+            evaluation = {"allowed": False, "reason": out["reason"], "gate": "Consent"}
+            self._publish_event(event_type, out, action=None, evaluation=evaluation)
             return
 
         action = record.get("action")
@@ -263,44 +300,42 @@ class ActionGate:
         # Must be Level 3 token
         if record.get("level") != 3:
             event_type = "ACTION_REFUSED"
-            out = {"action": action, "reason": "Consent not required for this action", "token": token}
-            self.bus.publish(event_type, out)
-            write_audit(self.audit_log_path, event_type, out)
+            out = {"reason": "Consent not required for this action", "token": token}
+            evaluation = {"allowed": False, "reason": out["reason"], "gate": "Consent"}
+            self._publish_event(event_type, out, action=action, evaluation=evaluation)
             return
 
         # Required fields
         if not purpose or not statement:
             event_type = "ACTION_REFUSED"
-            out = {"action": action, "reason": "Missing purpose or statement for consent", "token": token}
-            self.bus.publish(event_type, out)
-            write_audit(self.audit_log_path, event_type, out)
+            out = {"reason": "Missing purpose or statement for consent", "token": token}
+            evaluation = {"allowed": False, "reason": out["reason"], "gate": "Consent"}
+            self._publish_event(event_type, out, action=action, evaluation=evaluation)
             return
 
         if "i consent" not in statement.lower():
             event_type = "ACTION_REFUSED"
-            out = {"action": action, "reason": "Consent statement must include: I consent", "token": token}
-            self.bus.publish(event_type, out)
-            write_audit(self.audit_log_path, event_type, out)
+            out = {"reason": "Consent statement must include: I consent", "token": token}
+            evaluation = {"allowed": False, "reason": out["reason"], "gate": "Consent"}
+            self._publish_event(event_type, out, action=action, evaluation=evaluation)
             return
 
         # Record consent + start delay timer
         ok, msg = self.confirm.record_consent(token, purpose=purpose, statement=statement, channel=channel)
         if not ok:
             event_type = "ACTION_REFUSED"
-            out = {"action": action, "reason": msg, "token": token}
-            self.bus.publish(event_type, out)
-            write_audit(self.audit_log_path, event_type, out)
+            out = {"reason": msg, "token": token}
+            evaluation = {"allowed": False, "reason": out["reason"], "gate": "Consent"}
+            self._publish_event(event_type, out, action=action, evaluation=evaluation)
             return
 
         event_type = "CONSENT_RECORDED"
         out = {
-            "action": action,
             "token": token,
             "reason": "Consent recorded. Wait 5s, then confirm.",
             "delay_seconds": self.confirm.level3_delay_seconds,
         }
-        self.bus.publish(event_type, out)
-        write_audit(self.audit_log_path, event_type, out)
+        self._publish_event(event_type, out, action=action)
 
     # ---------- Data consent receipts ----------
 
@@ -309,9 +344,10 @@ class ActionGate:
         Payload:
             {
               "data_sources": ["calendar"],
+              "action_name": "FOCUS_START",
               "purpose": "...",
               "scope": "...",
-              "retention": "...",
+              "retention_seconds": 3600,
               "statement": "I consent ...",
               "channel": "watch"
             }
@@ -319,32 +355,39 @@ class ActionGate:
         data_sources = payload.get("data_sources") or []
         purpose = (payload.get("purpose") or "").strip()
         scope = payload.get("scope")
-        retention = payload.get("retention")
+        retention_seconds = payload.get("retention_seconds")
         statement = (payload.get("statement") or "").strip()
         channel = (payload.get("channel") or "").strip()
+        action_name = (payload.get("action_name") or "").strip()
 
         if not self._require_confirm_channel("", channel, action=None, purpose="consent receipt"):
             return
 
         if not isinstance(data_sources, list) or not data_sources:
             event_type = "ACTION_REFUSED"
-            out = {"action": None, "reason": "Missing data_sources for consent receipt"}
-            self.bus.publish(event_type, out)
-            write_audit(self.audit_log_path, event_type, out)
+            out = {"reason": "Missing data_sources for consent receipt"}
+            evaluation = {"allowed": False, "reason": out["reason"], "gate": "ConsentRegistry"}
+            self._publish_event(event_type, out, action=None, evaluation=evaluation)
             return
 
-        if not purpose or scope is None or retention is None or not statement:
+        if not purpose or scope is None or retention_seconds is None or not statement:
             event_type = "ACTION_REFUSED"
-            out = {"action": None, "reason": "Missing purpose, scope, retention, or statement"}
-            self.bus.publish(event_type, out)
-            write_audit(self.audit_log_path, event_type, out)
+            out = {"reason": "Missing purpose, scope, retention_seconds, or statement"}
+            evaluation = {"allowed": False, "reason": out["reason"], "gate": "ConsentRegistry"}
+            self._publish_event(event_type, out, action=None, evaluation=evaluation)
+            return
+        if not isinstance(retention_seconds, (int, float)) or retention_seconds < 0:
+            event_type = "ACTION_REFUSED"
+            out = {"reason": "Invalid retention_seconds (must be a non-negative number)"}
+            evaluation = {"allowed": False, "reason": out["reason"], "gate": "ConsentRegistry"}
+            self._publish_event(event_type, out, action=None, evaluation=evaluation)
             return
 
         if "i consent" not in statement.lower():
             event_type = "ACTION_REFUSED"
-            out = {"action": None, "reason": "Consent statement must include: I consent"}
-            self.bus.publish(event_type, out)
-            write_audit(self.audit_log_path, event_type, out)
+            out = {"reason": "Consent statement must include: I consent"}
+            evaluation = {"allowed": False, "reason": out["reason"], "gate": "ConsentRegistry"}
+            self._publish_event(event_type, out, action=None, evaluation=evaluation)
             return
 
         consent_ids = []
@@ -355,8 +398,9 @@ class ActionGate:
                 data_source=src.strip(),
                 purpose=purpose,
                 scope=scope,
-                retention=retention,
+                retention_seconds=retention_seconds,
                 channel=channel,
+                action_name=action_name,
             )
             consent_ids.append(consent_id)
 
@@ -366,11 +410,10 @@ class ActionGate:
             "data_sources": data_sources,
             "purpose": purpose,
             "scope": scope,
-            "retention": retention,
+            "retention_seconds": retention_seconds,
             "channel": channel,
         }
-        self.bus.publish(event_type, out)
-        write_audit(self.audit_log_path, event_type, out)
+        self._publish_event(event_type, out)
 
     def on_consent_revoked(self, payload: dict):
         """
@@ -385,9 +428,9 @@ class ActionGate:
 
         if not consent_id:
             event_type = "ACTION_REFUSED"
-            out = {"action": None, "reason": "Missing consent_id"}
-            self.bus.publish(event_type, out)
-            write_audit(self.audit_log_path, event_type, out)
+            out = {"reason": "Missing consent_id"}
+            evaluation = {"allowed": False, "reason": out["reason"], "gate": "ConsentRegistry"}
+            self._publish_event(event_type, out, action=None, evaluation=evaluation)
             return
 
         ok = self.consent.revoke(consent_id)
@@ -395,8 +438,10 @@ class ActionGate:
         out = {"consent_id": consent_id}
         if not ok:
             out["reason"] = "Consent id not found"
-        self.bus.publish(event_type, out)
-        write_audit(self.audit_log_path, event_type, out)
+        evaluation = None
+        if not ok:
+            evaluation = {"allowed": False, "reason": out["reason"], "gate": "ConsentRegistry"}
+        self._publish_event(event_type, out, action=None, evaluation=evaluation)
 
     # ---------- Confirmation path (Level 2 & Level 3) ----------
 
@@ -412,9 +457,9 @@ class ActionGate:
         record = self.confirm.get_record(token)
         if record is None:
             event_type = "ACTION_REFUSED"
-            out = {"action": None, "reason": "Confirmation invalid or expired", "token": token}
-            self.bus.publish(event_type, out)
-            write_audit(self.audit_log_path, event_type, out)
+            out = {"reason": "Confirmation invalid or expired", "token": token}
+            evaluation = {"allowed": False, "reason": out["reason"], "gate": "Confirmation"}
+            self._publish_event(event_type, out, action=None, evaluation=evaluation)
             return
 
         action = record.get("action")
@@ -429,9 +474,9 @@ class ActionGate:
             ok, msg = self.confirm.check_level3_ready(token)
             if not ok:
                 event_type = "ACTION_REFUSED"
-                out = {"action": action, "reason": msg, "token": token}
-                self.bus.publish(event_type, out)
-                write_audit(self.audit_log_path, event_type, out)
+                out = {"reason": msg, "token": token}
+                evaluation = {"allowed": False, "reason": out["reason"], "gate": "ConsentDelay"}
+                self._publish_event(event_type, out, action=action, evaluation=evaluation)
                 return
 
         # One-shot consume token
@@ -448,17 +493,25 @@ class ActionGate:
         if getattr(decision, "allowed", False) is True:
             event_type = "ACTION_EXECUTED"
             payload = {
-                "action": action,
                 "reason": f"{reason_prefix} — {getattr(decision, 'reason', 'Policy check passed')}".strip(" —"),
             }
-            self.bus.publish(event_type, payload)
-            write_audit(self.audit_log_path, event_type, payload)
+            evaluation = {
+                "allowed": True,
+                "reason": getattr(decision, "reason", "Policy check passed"),
+                "gate": "Policy",
+                "timestamp": getattr(decision, "timestamp", None),
+            }
+            self._publish_event(event_type, payload, action=action, evaluation=evaluation)
             return
 
         event_type = "ACTION_REFUSED"
         payload = {
-            "action": action,
             "reason": f"{reason_prefix} — {getattr(decision, 'reason', 'Refused by policy')}".strip(" —"),
         }
-        self.bus.publish(event_type, payload)
-        write_audit(self.audit_log_path, event_type, payload)
+        evaluation = {
+            "allowed": False,
+            "reason": getattr(decision, "reason", "Refused by policy"),
+            "gate": "Policy",
+            "timestamp": getattr(decision, "timestamp", None),
+        }
+        self._publish_event(event_type, payload, action=action, evaluation=evaluation)

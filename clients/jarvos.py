@@ -73,8 +73,9 @@ def cmd_focus_start(args):
         "channel": args.from_channel,
         "purpose": args.purpose,
         "scope": args.scope,
-        "retention": args.retention,
+        "retention_seconds": args.retention_seconds,
         "confidence": args.confidence,
+        "uncertainty": args.uncertainty,
         "data_sources": args.data_sources or [],
     }
     resp = post_event("ACTION_REQUESTED", payload, include=True)
@@ -96,10 +97,12 @@ def cmd_consent_grant(args):
         "data_sources": args.data_sources,
         "purpose": args.purpose,
         "scope": args.scope,
-        "retention": args.retention,
+        "retention_seconds": args.retention_seconds,
         "statement": args.statement,
         "channel": args.from_channel,
     }
+    if args.action_name:
+        payload["action_name"] = args.action_name
     resp = post_event("CONSENT_RECEIPT_DECLARED", payload, include=True)
     print_new_events(resp)
 
@@ -125,8 +128,20 @@ def main():
     focus_start.add_argument("--from", dest="from_channel", default="headset", help="Source channel")
     focus_start.add_argument("--purpose", default="start focus session", help="Purpose for the action")
     focus_start.add_argument("--scope", default="focus", help="Scope for the action")
-    focus_start.add_argument("--retention", default="session", help="Retention for the action")
+    focus_start.add_argument(
+        "--retention-seconds",
+        dest="retention_seconds",
+        type=float,
+        default=0,
+        help="Retention duration in seconds (0 means no expiry)",
+    )
     focus_start.add_argument("--confidence", type=float, default=0.9, help="Confidence score (0-1)")
+    focus_start.add_argument(
+        "--uncertainty",
+        type=float,
+        default=None,
+        help="Uncertainty score (0-1). If set, confidence can be omitted.",
+    )
     focus_start.add_argument(
         "--data-source",
         dest="data_sources",
@@ -153,9 +168,16 @@ def main():
         required=True,
         help="Data source to consent to (repeatable)",
     )
+    consent_grant.add_argument("--action-name", default="", help="Action name this consent applies to")
     consent_grant.add_argument("--purpose", required=True, help="Purpose for data access")
     consent_grant.add_argument("--scope", required=True, help="Scope for data access")
-    consent_grant.add_argument("--retention", required=True, help="Retention for data access")
+    consent_grant.add_argument(
+        "--retention-seconds",
+        dest="retention_seconds",
+        type=float,
+        required=True,
+        help="Retention duration in seconds",
+    )
     consent_grant.add_argument(
         "--statement",
         default="I consent to this data access",

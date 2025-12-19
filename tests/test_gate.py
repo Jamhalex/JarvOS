@@ -67,7 +67,7 @@ class ActionGateTestCase(unittest.TestCase):
             "channel": "headset",
             "purpose": "start focus",
             "scope": "focus",
-            "retention": "session",
+            "retention_seconds": 3600,
             "confidence": 0.9,
             "data_sources": [],
         }
@@ -92,7 +92,7 @@ class ActionGateTestCase(unittest.TestCase):
             "privilege_level": 2,
             "purpose": "start focus",
             "scope": "focus",
-            "retention": "session",
+            "retention_seconds": 3600,
             "confidence": 0.9,
             "data_sources": [],
         }
@@ -109,7 +109,7 @@ class ActionGateTestCase(unittest.TestCase):
             "channel": "phone",
             "purpose": "start focus",
             "scope": "focus",
-            "retention": "session",
+            "retention_seconds": 3600,
             "confidence": 0.9,
             "data_sources": [],
         }
@@ -148,7 +148,7 @@ class ActionGateTestCase(unittest.TestCase):
             "channel": "headset",
             "purpose": "start focus",
             "scope": "focus",
-            "retention": "session",
+            "retention_seconds": 3600,
             "confidence": 0.9,
             "data_sources": [],
         }
@@ -173,7 +173,7 @@ class ActionGateTestCase(unittest.TestCase):
             "channel": "headset",
             "purpose": "start focus",
             "scope": "focus",
-            "retention": "session",
+            "retention_seconds": 3600,
             "confidence": 0.9,
             "data_sources": ["calendar"],
         }
@@ -188,7 +188,7 @@ class ActionGateTestCase(unittest.TestCase):
             "data_sources": ["calendar"],
             "purpose": "start focus",
             "scope": "focus",
-            "retention": "session",
+            "retention_seconds": 3600,
             "statement": "I consent to focus access",
             "channel": "watch",
         }
@@ -204,7 +204,7 @@ class ActionGateTestCase(unittest.TestCase):
             "channel": "headset",
             "purpose": "start focus",
             "scope": "focus",
-            "retention": "session",
+            "retention_seconds": 3600,
             "confidence": 0.9,
             "data_sources": ["calendar"],
         }
@@ -212,6 +212,23 @@ class ActionGateTestCase(unittest.TestCase):
 
         event_type, _payload = self.recorder.last()
         self.assertEqual(event_type, "CONFIRMATION_REQUIRED")
+
+    def test_resonance_refuses_low_confidence(self):
+        action = {
+            "name": "FOCUS_START",
+            "privilege_level": 2,
+            "channel": "headset",
+            "purpose": "start focus",
+            "scope": "focus",
+            "retention_seconds": 3600,
+            "confidence": 0.1,
+            "data_sources": [],
+        }
+        self.bus.publish("ACTION_REQUESTED", action)
+
+        event_type, payload = self.recorder.last()
+        self.assertEqual(event_type, "ACTION_REFUSED")
+        self.assertIn("Insufficient confidence", payload.get("reason", ""))
 
 
 if __name__ == "__main__":

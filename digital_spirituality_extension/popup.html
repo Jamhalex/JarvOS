@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Digital Spirituality Guardian</title>
+    <style>
+      body {
+        font-family: Arial, sans-serif;
+        margin: 0;
+        padding: 16px;
+        min-width: 320px;
+        color: #1c1c1c;
+        background: #f5f3ef;
+      }
+      h1 {
+        font-size: 18px;
+        margin: 0 0 12px;
+      }
+      #domains {
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+        margin-bottom: 12px;
+      }
+      .domain-row {
+        background: #ffffff;
+        border-radius: 8px;
+        padding: 10px;
+        box-shadow: 0 2px 6px rgba(0, 0, 0, 0.08);
+      }
+      .domain-title {
+        font-weight: bold;
+        margin-bottom: 6px;
+      }
+      .badges {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+      }
+      .badge {
+        font-size: 11px;
+        padding: 4px 6px;
+        border-radius: 999px;
+        background: #e8e6e0;
+      }
+      .badge.attention {
+        background: #f4d03f;
+      }
+      .badge.low {
+        background: #9be7a7;
+      }
+      .badge.medium {
+        background: #f5b97d;
+      }
+      .badge.high {
+        background: #f28b82;
+      }
+      #reset {
+        background: #1c1c1c;
+        color: #ffffff;
+        border: none;
+        padding: 8px 12px;
+        border-radius: 6px;
+        cursor: pointer;
+        margin-bottom: 12px;
+      }
+      #reflection {
+        font-size: 13px;
+        background: #ffffff;
+        padding: 10px;
+        border-radius: 8px;
+        box-shadow: 0 2px 6px rgba(0, 0, 0, 0.08);
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Digital Spirituality Guardian</h1>
+    <div id="domains"></div>
+    <button id="reset">Reset</button>
+    <p id="reflection"></p>
+
+    <script src="popup.js"></script>
+  </body>
+</html>

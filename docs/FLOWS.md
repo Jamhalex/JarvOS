@@ -33,7 +33,7 @@ Steps:
 
 CLI example:
 ```
-./clients/jarvos.py focus start --level 2 --from headset --purpose "start focus" --scope focus --retention session
+./clients/jarvos.py focus start --level 2 --from headset --purpose "start focus" --scope focus --retention-seconds 3600
 ./clients/jarvos.py confirm <token> --from watch --reason 'ok'
 ```
 
@@ -41,7 +41,7 @@ HTTP example (request + include results):
 ```
 curl -sS -X POST "http://127.0.0.1:7777/event?include=1&wait=0.1" \
   -H 'Content-Type: application/json' \
-  -d '{"type":"ACTION_REQUESTED","payload":{"name":"FOCUS_START","privilege_level":2,"channel":"headset","purpose":"start focus","scope":"focus","retention":"session","confidence":0.9,"data_sources":[]}}'
+  -d '{"type":"ACTION_REQUESTED","payload":{"name":"FOCUS_START","privilege_level":2,"channel":"headset","purpose":"start focus","scope":"focus","retention_seconds":3600,"confidence":0.9,"data_sources":[]}}'
 ```
 
 HTTP example (confirm):
@@ -67,7 +67,7 @@ HTTP example (request):
 ```
 curl -sS -X POST "http://127.0.0.1:7777/event?include=1&wait=0.1" \
   -H 'Content-Type: application/json' \
-  -d '{"type":"ACTION_REQUESTED","payload":{"name":"FOCUS_START","privilege_level":3,"channel":"phone","purpose":"start focus","scope":"focus","retention":"session","confidence":0.9,"data_sources":[]}}'
+  -d '{"type":"ACTION_REQUESTED","payload":{"name":"FOCUS_START","privilege_level":3,"channel":"phone","purpose":"start focus","scope":"focus","retention_seconds":3600,"confidence":0.9,"data_sources":[]}}'
 ```
 
 HTTP example (consent):

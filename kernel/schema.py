@@ -14,7 +14,7 @@ def _is_nonempty_str(value: Any) -> bool:
 def validate_action_schema(action: Dict[str, Any]) -> Tuple[bool, str]:
     """
     Returns (ok, reason).
-    For privilege >= 2, require purpose/scope/retention/confidence/data_sources.
+    For privilege >= 2, require purpose/scope/retention_seconds/confidence|uncertainty/data_sources.
     """
     if not isinstance(action, dict):
         return False, "Action payload must be a dict"
@@ -37,15 +37,26 @@ def validate_action_schema(action: Dict[str, Any]) -> Tuple[bool, str]:
     if not (_is_nonempty_str(scope) or isinstance(scope, dict)):
         return False, "Missing scope (required for privilege >= 2)"
 
-    retention = action.get("retention")
-    if not (_is_nonempty_str(retention) or isinstance(retention, (int, float))):
-        return False, "Missing retention (required for privilege >= 2)"
+    retention_seconds = action.get("retention_seconds")
+    if not isinstance(retention_seconds, (int, float)):
+        return False, "Missing retention_seconds (required for privilege >= 2)"
+    if retention_seconds < 0:
+        return False, "retention_seconds must be >= 0"
 
     confidence = action.get("confidence")
-    if not isinstance(confidence, (int, float)):
-        return False, "Missing confidence (required for privilege >= 2)"
-    if confidence < 0.0 or confidence > 1.0:
-        return False, "Confidence must be between 0 and 1"
+    uncertainty = action.get("uncertainty")
+    if confidence is None and uncertainty is None:
+        return False, "Missing confidence or uncertainty (required for privilege >= 2)"
+    if confidence is not None:
+        if not isinstance(confidence, (int, float)):
+            return False, "Confidence must be a number between 0 and 1"
+        if confidence < 0.0 or confidence > 1.0:
+            return False, "Confidence must be between 0 and 1"
+    if uncertainty is not None:
+        if not isinstance(uncertainty, (int, float)):
+            return False, "Uncertainty must be a number between 0 and 1"
+        if uncertainty < 0.0 or uncertainty > 1.0:
+            return False, "Uncertainty must be between 0 and 1"
 
     data_sources = action.get("data_sources")
     if not isinstance(data_sources, list):

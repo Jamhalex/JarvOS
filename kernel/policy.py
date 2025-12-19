@@ -16,6 +16,17 @@ class PolicyDecision:
 
 
 class PolicyEngine:
+    def _effective_confidence(self, action: dict) -> float:
+        confidence = action.get("confidence")
+        if isinstance(confidence, (int, float)):
+            return float(confidence)
+
+        uncertainty = action.get("uncertainty")
+        if isinstance(uncertainty, (int, float)):
+            return max(0.0, min(1.0, 1.0 - float(uncertainty)))
+
+        return 1.0
+
     def evaluate(self, action: dict) -> PolicyDecision:
         """
         Evaluate an action against constitutional rules.
@@ -39,8 +50,8 @@ class PolicyEngine:
                 reason="Invalid privilege level"
             )
 
-        confidence = action.get("confidence", 1.0)
-        if privilege >= 2 and isinstance(confidence, (int, float)):
+        confidence = self._effective_confidence(action)
+        if privilege >= 2:
             if confidence < 0.5:
                 return PolicyDecision(
                     allowed=False,

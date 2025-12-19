@@ -21,7 +21,7 @@ class ConfirmationManagerTestCase(unittest.TestCase):
                     "privilege_level": 2,
                     "purpose": "start focus",
                     "scope": "focus",
-                    "retention": "session",
+                    "retention_seconds": 3600,
                     "confidence": 0.9,
                     "data_sources": [],
                 },
