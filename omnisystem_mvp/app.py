@@ -15,6 +15,7 @@ from jarvos_mock import jarvos_decide
 app = Flask(__name__)
 EXPORTS_DIR = os.path.join(os.path.dirname(__file__), "exports")
 CONFIG_PATH = os.path.join(os.path.dirname(__file__), "config.json")
+RECEIPTS_PATH = os.path.join(os.path.dirname(__file__), "receipts.log")
 # Self-test: POST /event and confirm it appears in the DB.
 
 
@@ -85,7 +86,11 @@ def post_event():
         return {"error": "Missing source or type"}, 400
 
     if isinstance(payload, str):
-        payload_text = payload
+        try:
+            json.loads(payload)
+            payload_text = payload
+        except Exception:
+            payload_text = json.dumps(payload)
     else:
         payload_text = json.dumps(payload)
     db.insert_event(_now_iso(), source, event_type, domain, payload_text)
@@ -140,6 +145,92 @@ def post_interact():
                 lines.append(f"- {domain}: {count}")
 
         return Response("\n".join(lines[:8]), mimetype="text/plain")
+
+    if normalized == "week":
+        # Self-test: type week and confirm short summary with top domains.
+        summary = db.get_week_time_summary(datetime.utcnow().date().isoformat())
+        lines = ["Esta semana:"]
+        total_minutes = summary.get("total_minutes", 0)
+        if total_minutes:
+            lines.append(f"- Total aprox.: {total_minutes} min")
+        top_domains = summary.get("top_domains", [])[:3]
+        for item in top_domains:
+            lines.append(f"- {item['domain']}: aprox. {item['minutes']} min")
+        if summary.get("total_alerts", 0):
+            lines.append("Hubo señales de atención intensa en algunos días.")
+
+        response_text = "\n".join(lines[:10])
+        jarvos_request = {"intent": "week", "range": summary.get("range")}
+        jarvos_response = {
+            "action": "NONE",
+            "message": response_text,
+            "reason": "Resumen semanal solicitado.",
+        }
+        shaped = response_text
+        db.insert_audit(
+            _now_iso(),
+            user_input,
+            json.dumps(jarvos_request),
+            json.dumps(jarvos_response),
+            json.dumps({"action": "NONE", "shaped": shaped}),
+        )
+        return Response(shaped, mimetype="text/plain")
+
+    if normalized == "pattern":
+        # Self-test: type pattern and confirm up to 2 gentle observations.
+        patterns = db.get_gentle_patterns(datetime.utcnow().date().isoformat()).get("patterns", [])
+        if not patterns:
+            response_text = "Patrones suaves:\n- Todavía no hay suficiente información."
+        else:
+            lines = ["Patrones suaves:"]
+            for item in patterns[:2]:
+                lines.append(f"- {item['title']}")
+                lines.append(f"  {item['evidence']}")
+            response_text = "\n".join(lines[:6])
+
+        jarvos_request = {"intent": "pattern"}
+        jarvos_response = {
+            "action": "REFLECT",
+            "message": response_text,
+            "reason": "Observaciones semanales suaves.",
+        }
+        db.insert_audit(
+            _now_iso(),
+            user_input,
+            json.dumps(jarvos_request),
+            json.dumps(jarvos_response),
+            json.dumps({"action": "REFLECT", "shaped": response_text}),
+        )
+        return Response(response_text, mimetype="text/plain")
+
+    if normalized == "week reflection":
+        # Self-test: type week reflection and confirm a single gentle prompt.
+        summary = db.get_week_time_summary(datetime.utcnow().date().isoformat())
+        patterns = db.get_gentle_patterns(datetime.utcnow().date().isoformat()).get("patterns", [])
+        prompt = "¿Qué te gustaría cuidar con más calma esta semana?"
+        for item in patterns:
+            if item["title"] == "Un solo lugar destacó":
+                prompt = "¿Qué intención quieres sostener cuando un solo lugar llama tanto?"
+                break
+            if item["title"] == "Uso nocturno frecuente":
+                prompt = "¿Qué descanso te gustaría proteger en las noches de esta semana?"
+                break
+
+        jarvos_request = {"intent": "week reflection", "range": summary.get("range")}
+        jarvos_response = {
+            "action": "REFLECT",
+            "message": prompt,
+            "reason": "Invitación semanal breve.",
+        }
+        shaped = prompt
+        db.insert_audit(
+            _now_iso(),
+            user_input,
+            json.dumps(jarvos_request),
+            json.dumps(jarvos_response),
+            json.dumps({"action": "REFLECT", "shaped": shaped}),
+        )
+        return Response(shaped, mimetype="text/plain")
 
     if normalized == "why last":
         last = db.get_last_audit()
@@ -209,6 +300,18 @@ def post_interact():
 
         return Response("\n".join(lines[:4]), mimetype="text/plain")
 
+    if normalized == "receipts":
+        if not os.path.exists(RECEIPTS_PATH):
+            return Response("No receipts recorded yet.", mimetype="text/plain")
+        try:
+            with open(RECEIPTS_PATH, "r", encoding="utf-8") as f:
+                lines = f.readlines()
+        except Exception:
+            return Response("No receipts recorded yet.", mimetype="text/plain")
+        if not lines:
+            return Response("No receipts recorded yet.", mimetype="text/plain")
+        return Response("".join(lines[-10:]), mimetype="text/plain")
+
     if normalized in ("export all", "export today"):
         os.makedirs(EXPORTS_DIR, exist_ok=True)
         stamp = datetime.utcnow().strftime("%Y%m%d_%H%M%S")
@@ -226,6 +329,7 @@ def post_interact():
         return Response(f"Exported to {path}", mimetype="text/plain")
 
     if normalized == "delete all":
+        # Self-test: delete all then receipts -> should show requested.
         db.insert_audit(
             _now_iso(),
             user_input,
@@ -233,9 +337,17 @@ def post_interact():
             json.dumps({"action": "PROMPT"}),
             json.dumps({"status": "pending_confirmation"}),
         )
+        receipt = {
+            "ts": _now_iso(),
+            "type": "DELETE_ALL_REQUESTED",
+            "user_input": user_input,
+        }
+        with open(RECEIPTS_PATH, "a", encoding="utf-8") as f:
+            f.write(json.dumps(receipt) + "\n")
         return Response("Type: confirm delete all", mimetype="text/plain")
 
     if normalized == "confirm delete all":
+        # Self-test: confirm delete all then receipts -> should show confirmed, DB wiped.
         db.insert_audit(
             _now_iso(),
             user_input,
@@ -243,7 +355,15 @@ def post_interact():
             json.dumps({"action": "DELETE"}),
             json.dumps({"status": "confirmed"}),
         )
+        receipt = {
+            "ts": _now_iso(),
+            "type": "DELETE_ALL_CONFIRMED",
+            "user_input": user_input,
+        }
+        with open(RECEIPTS_PATH, "a", encoding="utf-8") as f:
+            f.write(json.dumps(receipt) + "\n")
         db.wipe_all()
+        # Self-test: today shows no data after wipe.
         return Response("All data deleted.", mimetype="text/plain")
 
     context = {"time_spent_minutes": 0}
@@ -272,6 +392,7 @@ def get_morning():
     yesterday_prefix = (datetime.utcnow().date() - timedelta(days=1)).isoformat()
     time_totals = db.time_by_domain_for_date(yesterday_prefix)
     mode = _get_mode()
+    week_summary = db.get_week_time_summary(datetime.utcnow().date().isoformat())
 
     conn = sqlite3.connect(_db_path())
     try:
@@ -304,7 +425,32 @@ def get_morning():
     else:
         lines.append("- Modo suave: mantén un ritmo amable y consciente.")
 
-    return Response("\n".join(lines[:6]), mimetype="text/plain")
+    top_domains = week_summary.get("top_domains", [])
+    if top_domains and week_summary.get("total_minutes", 0):
+        top = top_domains[0]
+        if top["minutes"] / max(week_summary["total_minutes"], 1) >= 0.45:
+            lines.append("- Esta semana, un solo lugar ha ocupado gran parte de tu atención.")
+
+    return Response("\n".join(lines[:7]), mimetype="text/plain")
+
+
+@app.route("/events", methods=["GET"])
+def get_events():
+    limit = request.args.get("limit", "50")
+    try:
+        limit_val = max(1, min(int(limit), 200))
+    except Exception:
+        limit_val = 50
+    conn = sqlite3.connect(_db_path())
+    try:
+        rows = conn.execute(
+            "SELECT * FROM events ORDER BY id DESC LIMIT ?",
+            (limit_val,),
+        ).fetchall()
+    finally:
+        conn.close()
+    events = [dict(zip(["id", "ts", "source", "type", "domain", "payload"], row)) for row in rows]
+    return Response(json.dumps(events), mimetype="application/json")
 
 
 def main():

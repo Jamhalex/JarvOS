@@ -5,7 +5,7 @@ Omnisystem MVP DB helpers.
 import json
 import os
 import sqlite3
-from datetime import date
+from datetime import date, datetime, timedelta
 
 DB_PATH = os.path.join(os.path.dirname(__file__), "data", "omnisystem.db")
 SCHEMA_PATH = os.path.join(os.path.dirname(__file__), "schema.sql")
@@ -220,3 +220,198 @@ def attention_alerts_today():
         return counts
     finally:
         conn.close()
+
+
+def _parse_ts(ts_text):
+    if not ts_text:
+        return None
+    try:
+        return datetime.fromisoformat(ts_text.replace("Z", ""))
+    except Exception:
+        return None
+
+
+def get_day_time_summary(date_iso: str) -> dict:
+    conn = _connect()
+    time_totals = {}
+    count_totals = {}
+    alerts = {}
+    has_time = False
+    try:
+        rows = conn.execute(
+            "SELECT domain, type, ts, payload FROM events WHERE ts LIKE ?",
+            (f"{date_iso}%",),
+        ).fetchall()
+        for row in rows:
+            domain = row["domain"] or "unknown"
+            if row["type"] == "ATTENTION_PATTERN_DETECTED":
+                alerts[domain] = alerts.get(domain, 0) + 1
+            if row["type"] == "TIME_UPDATE":
+                has_time = True
+                try:
+                    payload = json.loads(row["payload"] or "{}")
+                except Exception:
+                    payload = {}
+                delta = payload.get("delta_ms", 0)
+                if isinstance(delta, (int, float)):
+                    time_totals[domain] = time_totals.get(domain, 0) + delta
+            count_totals[domain] = count_totals.get(domain, 0) + 1
+
+        if has_time:
+            total_minutes = int(round(sum(time_totals.values()) / 60000))
+            top_domains = [
+                {"domain": d, "minutes": int(round(ms / 60000))}
+                for d, ms in sorted(time_totals.items(), key=lambda item: item[1], reverse=True)[:5]
+            ]
+        else:
+            total_minutes = int(sum(count_totals.values()))
+            top_domains = [
+                {"domain": d, "minutes": int(c)}
+                for d, c in sorted(count_totals.items(), key=lambda item: item[1], reverse=True)[:5]
+            ]
+
+        return {
+            "date": date_iso,
+            "total_minutes": total_minutes,
+            "top_domains": top_domains,
+            "alerts": [{"domain": d, "count": c} for d, c in alerts.items()],
+        }
+    finally:
+        conn.close()
+
+
+def get_week_time_summary(end_date_iso: str) -> dict:
+    end_date = date.fromisoformat(end_date_iso)
+    start_date = end_date - timedelta(days=6)
+    days = []
+    weekly_time_totals = {}
+    weekly_count_totals = {}
+    total_alerts = 0
+    has_time = False
+
+    conn = _connect()
+    try:
+        rows = conn.execute("SELECT domain, type, ts, payload FROM events").fetchall()
+        for row in rows:
+            ts = _parse_ts(row["ts"])
+            if not ts:
+                continue
+            day = ts.date()
+            if day < start_date or day > end_date:
+                continue
+            domain = row["domain"] or "unknown"
+            if row["type"] == "ATTENTION_PATTERN_DETECTED":
+                total_alerts += 1
+            if row["type"] == "TIME_UPDATE":
+                has_time = True
+                try:
+                    payload = json.loads(row["payload"] or "{}")
+                except Exception:
+                    payload = {}
+                delta = payload.get("delta_ms", 0)
+                if isinstance(delta, (int, float)):
+                    weekly_time_totals[domain] = weekly_time_totals.get(domain, 0) + delta
+            weekly_count_totals[domain] = weekly_count_totals.get(domain, 0) + 1
+    finally:
+        conn.close()
+
+    day_cursor = start_date
+    while day_cursor <= end_date:
+        summary = get_day_time_summary(day_cursor.isoformat())
+        top_domain = summary["top_domains"][0]["domain"] if summary["top_domains"] else None
+        days.append(
+            {
+                "date": day_cursor.isoformat(),
+                "total_minutes": summary["total_minutes"],
+                "top_domain": top_domain,
+            }
+        )
+        day_cursor += timedelta(days=1)
+
+    if has_time:
+        total_minutes = int(round(sum(weekly_time_totals.values()) / 60000))
+        top_domains = [
+            {"domain": d, "minutes": int(round(ms / 60000))}
+            for d, ms in sorted(weekly_time_totals.items(), key=lambda item: item[1], reverse=True)[:5]
+        ]
+    else:
+        total_minutes = int(sum(weekly_count_totals.values()))
+        top_domains = [
+            {"domain": d, "minutes": int(c)}
+            for d, c in sorted(weekly_count_totals.items(), key=lambda item: item[1], reverse=True)[:5]
+        ]
+
+    return {
+        "range": {"start": start_date.isoformat(), "end": end_date.isoformat()},
+        "days": days,
+        "top_domains": top_domains,
+        "total_minutes": total_minutes,
+        "total_alerts": total_alerts,
+    }
+
+
+def get_gentle_patterns(end_date_iso: str) -> dict:
+    end_date = date.fromisoformat(end_date_iso)
+    start_date = end_date - timedelta(days=6)
+    total_ms = 0
+    late_ms = 0
+    weekly_totals = {}
+    alert_days = set()
+
+    conn = _connect()
+    try:
+        rows = conn.execute("SELECT domain, type, ts, payload FROM events").fetchall()
+        for row in rows:
+            ts = _parse_ts(row["ts"])
+            if not ts:
+                continue
+            if ts.date() < start_date or ts.date() > end_date:
+                continue
+            if row["type"] == "ATTENTION_PATTERN_DETECTED":
+                alert_days.add(ts.date().isoformat())
+            if row["type"] != "TIME_UPDATE":
+                continue
+            try:
+                payload = json.loads(row["payload"] or "{}")
+            except Exception:
+                payload = {}
+            delta = payload.get("delta_ms", 0)
+            if not isinstance(delta, (int, float)):
+                continue
+            domain = row["domain"] or "unknown"
+            weekly_totals[domain] = weekly_totals.get(domain, 0) + delta
+            total_ms += delta
+            if ts.hour >= 22 or ts.hour <= 3:
+                late_ms += delta
+    finally:
+        conn.close()
+
+    if total_ms <= 0:
+        return {"patterns": []}
+
+    patterns = []
+    if total_ms and late_ms / total_ms >= 0.35:
+        patterns.append(
+            {
+                "title": "Uso nocturno frecuente",
+                "evidence": "Varias sesiones ocurrieron tarde en el día.",
+            }
+        )
+    if weekly_totals:
+        top_domain, top_ms = sorted(weekly_totals.items(), key=lambda item: item[1], reverse=True)[0]
+        if top_ms / total_ms >= 0.45:
+            patterns.append(
+                {
+                    "title": "Un solo lugar destacó",
+                    "evidence": f"{top_domain} concentró una parte grande de la semana.",
+                }
+            )
+    if len(alert_days) >= 3:
+        patterns.append(
+            {
+                "title": "Alertas repartidas en la semana",
+                "evidence": "Las señales de atención aparecieron en varios días.",
+            }
+        )
+
+    return {"patterns": patterns[:2]}

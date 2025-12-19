@@ -147,7 +147,7 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
       source: "extension",
       type: "SIGNAL_TICK",
       domain: hostname,
-      payload: details,
+      payload: JSON.stringify(details),
     });
 
     chrome.storage.local.get(
