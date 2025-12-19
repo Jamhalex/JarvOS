@@ -9,6 +9,12 @@ const attentionEconomyDomains = [
 
 const BANNER_ID = "dsg-attention-banner";
 const OVERLAY_ID = "dsg-protection-overlay";
+let adLikeCount = 0;
+let scrollEvents10s = 0;
+let mutationCount10s = 0;
+let offlineTicks = 0;
+let fallbackTriggered = false;
+let lastVideoTime = 0;
 
 function notifyUiAction(action) {
   const hostname = window.location.hostname;
@@ -124,14 +130,9 @@ function showProtectionOverlay() {
   notifyUiAction("OVERLAY");
 }
 
-function detectAttentionPatterns() {
-  const hostname = window.location.hostname;
-  if (!hostname) {
-    return;
-  }
-
+function computeAdLikeCount() {
   const all = document.querySelectorAll("*");
-  let adLikeCount = 0;
+  let count = 0;
 
   all.forEach((node) => {
     const id = (node.id || "").toLowerCase();
@@ -146,20 +147,102 @@ function detectAttentionPatterns() {
       className.includes("promo") ||
       className.includes("advert")
     ) {
-      adLikeCount += 1;
+      count += 1;
     }
   });
 
-  console.log("[Guardian] Attention scan", hostname, adLikeCount);
-
-  if (adLikeCount > 10 && attentionEconomyDomains.includes(hostname)) {
-    showAttentionBanner(adLikeCount);
-    showProtectionOverlay();
-    chrome.runtime.sendMessage({
-      type: "ATTENTION_PATTERN_DETECTED",
-      details: { hostname, adLikeCount },
-    });
-  }
+  return count;
 }
 
-setTimeout(detectAttentionPatterns, 5000);
+function detectAutoplay() {
+  const video = document.querySelector("video");
+  if (!video) {
+    lastVideoTime = 0;
+    return false;
+  }
+  const current = Number(video.currentTime || 0);
+  const playing = !video.paused && current > lastVideoTime + 0.1;
+  lastVideoTime = current;
+  return playing;
+}
+
+function sendSignalTick() {
+  const hostname = window.location.hostname;
+  if (!hostname) {
+    return;
+  }
+
+  const details = {
+    hostname,
+    adLikeCount,
+    scrollEvents10s,
+    mutationCount10s,
+    autoplay: detectAutoplay(),
+    visibility: document.visibilityState === "hidden" ? "hidden" : "visible",
+  };
+
+  chrome.runtime.sendMessage({ type: "DS_SIGNAL_TICK", details }, (resp) => {
+    const offline = !resp || resp.coreOnline !== true;
+    if (offline) {
+      offlineTicks += 1;
+      if (!fallbackTriggered && offlineTicks >= 2) {
+        if (adLikeCount > 10 && attentionEconomyDomains.includes(hostname)) {
+          showAttentionBanner(adLikeCount);
+          showProtectionOverlay();
+          chrome.runtime.sendMessage({
+            type: "ATTENTION_PATTERN_DETECTED",
+            details: { hostname, adLikeCount },
+          });
+          fallbackTriggered = true;
+        }
+      }
+    } else {
+      offlineTicks = 0;
+    }
+  });
+
+  scrollEvents10s = 0;
+  mutationCount10s = 0;
+}
+
+function startSensors() {
+  adLikeCount = computeAdLikeCount();
+  console.log("[Guardian] Attention scan", window.location.hostname, adLikeCount);
+
+  setInterval(() => {
+    adLikeCount = computeAdLikeCount();
+  }, 60000);
+
+  window.addEventListener(
+    "scroll",
+    () => {
+      scrollEvents10s += 1;
+    },
+    { passive: true }
+  );
+
+  const observer = new MutationObserver((mutations) => {
+    mutationCount10s += mutations.length;
+  });
+  observer.observe(document.documentElement, { childList: true, subtree: true });
+
+  setInterval(sendSignalTick, 10000);
+}
+
+chrome.runtime.onMessage.addListener((msg) => {
+  if (!msg || msg.type !== "DS_ACTION") {
+    return;
+  }
+  if (msg.action === "BANNER") {
+    showAttentionBanner(adLikeCount);
+  }
+  if (msg.action === "OVERLAY") {
+    showProtectionOverlay();
+  }
+  chrome.runtime.sendMessage({
+    type: "DS_ACTION_EXECUTED",
+    details: { hostname: window.location.hostname, action: msg.action },
+  });
+});
+
+startSensors();

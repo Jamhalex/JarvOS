@@ -1,5 +1,6 @@
 const ACTIVE_TAB_KEY = "activeTabTracking";
 const OMNI_URL = "http://127.0.0.1:7331/event";
+const OMNI_DECIDE_URL = "http://127.0.0.1:7331/decide";
 const CORE_CHECK_INTERVAL_MS = 30000;
 let coreOnline = false;
 let lastCoreCheck = 0;
@@ -8,29 +9,43 @@ function shouldAttemptCore() {
   return Date.now() - lastCoreCheck > CORE_CHECK_INTERVAL_MS || coreOnline;
 }
 
-async function postToOmnisystem(eventObj) {
+async function postJson(url, body) {
   if (!shouldAttemptCore()) {
-    return;
+    return null;
   }
 
   const controller = new AbortController();
   const timeoutId = setTimeout(() => controller.abort(), 600);
 
   try {
-    const resp = await fetch(OMNI_URL, {
+    const resp = await fetch(url, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(eventObj),
+      body: JSON.stringify(body),
       signal: controller.signal,
     });
     clearTimeout(timeoutId);
     coreOnline = resp.ok;
     lastCoreCheck = Date.now();
+    if (!resp.ok) {
+      return null;
+    }
+    const data = await resp.json().catch(() => null);
+    return data;
   } catch (_err) {
     clearTimeout(timeoutId);
     coreOnline = false;
     lastCoreCheck = Date.now();
+    return null;
   }
+}
+
+function postToOmnisystem(eventObj) {
+  return postJson(OMNI_URL, eventObj);
+}
+
+function requestDecision(body) {
+  return postJson(OMNI_DECIDE_URL, body);
 }
 
 function getDomainFromUrl(url) {
@@ -113,6 +128,67 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
     return;
   }
 
+  if (message.type === "DS_SIGNAL_TICK") {
+    const details = message.details || {};
+    const hostname = details.hostname;
+    if (!hostname) {
+      sendResponse({ ok: false, coreOnline: false, error: "Missing hostname" });
+      return;
+    }
+
+    postToOmnisystem({
+      source: "extension",
+      type: "SIGNAL_TICK",
+      domain: hostname,
+      payload: details,
+    });
+
+    chrome.storage.local.get(
+      { omniMode: "soft", policyAllow: [], policyBlock: [] },
+      (data) => {
+        if (!shouldAttemptCore()) {
+          sendResponse({ ok: true, coreOnline: false });
+          return;
+        }
+
+        const payload = {
+          domain: hostname,
+          signals: details,
+          mode: data.omniMode || "soft",
+          policy: {
+            allow: data.policyAllow || [],
+            block: data.policyBlock || [],
+          },
+        };
+
+        requestDecision(payload).then((resp) => {
+          if (!resp || !resp.ok || !resp.decision) {
+            sendResponse({ ok: true, coreOnline: coreOnline });
+            return;
+          }
+
+          const decision = resp.decision;
+          if (decision.action && decision.action !== "NONE") {
+            const tabId = _sender && _sender.tab ? _sender.tab.id : null;
+            if (tabId) {
+              chrome.tabs.sendMessage(tabId, {
+                type: "DS_ACTION",
+                action: decision.action,
+                reason: decision.reasoning_summary,
+                evidence: decision.evidence,
+                confidence: decision.confidence,
+              });
+            }
+          }
+
+          sendResponse({ ok: true, coreOnline: true, decision });
+        });
+      }
+    );
+
+    return true;
+  }
+
   if (message.type === "DS_UI_ACTION") {
     const details = message.details || {};
     const hostname = details.hostname;
@@ -121,6 +197,22 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
       postToOmnisystem({
         source: "extension",
         type: "UI_ACTION",
+        domain: hostname,
+        payload: { action },
+      });
+    }
+    sendResponse({ ok: true });
+    return;
+  }
+
+  if (message.type === "DS_ACTION_EXECUTED") {
+    const details = message.details || {};
+    const hostname = details.hostname;
+    const action = details.action;
+    if (hostname && action) {
+      postToOmnisystem({
+        source: "extension",
+        type: "ACTION_EXECUTED",
         domain: hostname,
         payload: { action },
       });

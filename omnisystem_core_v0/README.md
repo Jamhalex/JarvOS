@@ -24,6 +24,9 @@ To verify:
 1. Start the server: `python3 app.py`
 2. Browse attention economy sites and trigger the banner/overlay.
 3. Run: `python3 omnishell.py today` to see domain summaries with `total_ms` and event counts.
+4. Confirm `last_decision_action` is present for domains with decisions.
+
+If core is not running, the extension continues to operate using local heuristics without errors.
 
 ## OmniShell (CLI)
 ```

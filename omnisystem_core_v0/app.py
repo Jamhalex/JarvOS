@@ -51,6 +51,89 @@ def jarvos_decide(request):
     }
 
 
+def risk_engine_decide(domain, signals, mode, policy):
+    allow = set(policy.get("allow") or [])
+    block = set(policy.get("block") or [])
+
+    if domain in allow:
+        return {
+            "action": "NONE",
+            "riskScore": 0,
+            "confidence": 0.4,
+            "reasoning_summary": ["Domain allowlisted"],
+            "evidence": {"signals": signals, "policy": policy},
+        }
+
+    if domain in block:
+        action = "OVERLAY" if mode == "strict" else "BANNER"
+        return {
+            "action": action,
+            "riskScore": 6,
+            "confidence": 0.75,
+            "reasoning_summary": ["Domain blocklisted"],
+            "evidence": {"signals": signals, "policy": policy},
+        }
+
+    stats = db.domain_stats_today(domain)
+    time_today_ms = stats.get("time_today_ms", 0)
+    prior_alerts = stats.get("prior_alerts", 0)
+
+    score = 0
+    reasons = []
+
+    if signals.get("adLikeCount", 0) > 10:
+        score += 2
+        reasons.append("High ad-like density")
+    if signals.get("scrollEvents10s", 0) >= 30:
+        score += 1
+        reasons.append("Rapid scrolling")
+    if signals.get("mutationCount10s", 0) >= 200:
+        score += 1
+        reasons.append("High DOM mutation rate")
+    if signals.get("autoplay") is True:
+        score += 1
+        reasons.append("Autoplay detected")
+    if time_today_ms >= 10 * 60 * 1000:
+        score += 1
+        reasons.append("Time on domain exceeds 10 minutes")
+    if prior_alerts >= 2:
+        score += 1
+        reasons.append("Prior attention alerts")
+
+    if mode == "strict":
+        if score >= 4:
+            action = "OVERLAY"
+        elif score >= 2:
+            action = "BANNER"
+        else:
+            action = "NONE"
+    else:
+        if score >= 6:
+            action = "OVERLAY"
+        elif score >= 3:
+            action = "BANNER"
+        else:
+            action = "NONE"
+
+    confidence = min(0.95, 0.4 + (score * 0.1))
+    reasoning_summary = reasons if reasons else ["No strong risk signals"]
+    evidence = {
+        "signals": signals,
+        "time_today_ms": time_today_ms,
+        "prior_alerts": prior_alerts,
+        "mode": mode,
+        "policy": policy,
+    }
+
+    return {
+        "action": action,
+        "riskScore": score,
+        "confidence": round(confidence, 2),
+        "reasoning_summary": reasoning_summary,
+        "evidence": evidence,
+    }
+
+
 def _parse_command(command_str):
     parts = command_str.strip().split()
     if not parts:
@@ -127,6 +210,29 @@ class OmnisystemHandler(BaseHTTPRequestHandler):
 
             event_id = db.insert_event(source, event_type, domain, data)
             return self._json(200, {"ok": True, "event_id": event_id})
+
+        if parsed.path == "/decide":
+            domain = payload.get("domain") or ""
+            signals = payload.get("signals") or {}
+            mode = payload.get("mode") or "soft"
+            policy = payload.get("policy") or {"allow": [], "block": []}
+
+            if not domain:
+                return self._json(400, {"ok": False, "error": "Missing domain"})
+
+            decision = risk_engine_decide(domain, signals, mode, policy)
+            audit_result = {
+                "action": decision.get("action"),
+                "riskScore": decision.get("riskScore"),
+            }
+            db.insert_audit(
+                "decide",
+                {"domain": domain, "signals": signals, "mode": mode, "policy": policy},
+                decision,
+                audit_result,
+            )
+
+            return self._json(200, {"ok": True, "decision": decision})
 
         if parsed.path == "/command":
             command = payload.get("command", "").strip()

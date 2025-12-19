@@ -111,6 +111,8 @@ def summary_today() -> Dict[str, Any]:
                     "risk_like": 0,
                     "total_ms": 0,
                     "counts": {},
+                    "last_decision_action": None,
+                    "last_decision_ts": None,
                 },
             )
             entry["total_events"] += 1
@@ -134,6 +136,24 @@ def summary_today() -> Dict[str, Any]:
                 ms = payload.get("ms")
                 if isinstance(ms, (int, float)) and ms > 0:
                     entry["total_ms"] += ms
+
+        decisions = last_decisions_today()
+        for domain, decision in decisions.items():
+            entry = summary.setdefault(
+                domain,
+                {
+                    "domain": domain,
+                    "total_events": 0,
+                    "last_seen": None,
+                    "risk_like": 0,
+                    "total_ms": 0,
+                    "counts": {},
+                    "last_decision_action": None,
+                    "last_decision_ts": None,
+                },
+            )
+            entry["last_decision_action"] = decision.get("action")
+            entry["last_decision_ts"] = decision.get("ts")
 
         return {
             "date": today_prefix,
@@ -185,6 +205,65 @@ def insert_provenance(source: str, description: str, raw_ref: str) -> int:
         )
         conn.commit()
         return int(cur.lastrowid)
+    finally:
+        conn.close()
+
+
+def domain_stats_today(domain: str) -> Dict[str, Any]:
+    conn = connect()
+    today_prefix = date.today().isoformat()
+    time_today_ms = 0
+    prior_alerts = 0
+    try:
+        rows = conn.execute(
+            "SELECT type, payload_json FROM events WHERE ts LIKE ? AND domain = ?",
+            (f"{today_prefix}%", domain),
+        ).fetchall()
+        for row in rows:
+            payload_raw = row["payload_json"] or "{}"
+            try:
+                payload = json.loads(payload_raw)
+            except Exception:
+                payload = {}
+
+            if row["type"] == "TIME_ADD":
+                ms = payload.get("ms")
+                if isinstance(ms, (int, float)) and ms > 0:
+                    time_today_ms += ms
+
+            if row["type"] == "ATTENTION_PATTERN_DETECTED":
+                prior_alerts += 1
+        return {"time_today_ms": time_today_ms, "prior_alerts": prior_alerts}
+    finally:
+        conn.close()
+
+
+def last_decisions_today() -> Dict[str, Any]:
+    conn = connect()
+    today_prefix = date.today().isoformat()
+    decisions = {}
+    try:
+        rows = conn.execute(
+            "SELECT ts, jarvos_request_json, jarvos_response_json FROM audit WHERE ts LIKE ? AND command = ? ORDER BY id DESC",
+            (f"{today_prefix}%", "decide"),
+        ).fetchall()
+        for row in rows:
+            try:
+                request = json.loads(row["jarvos_request_json"] or "{}")
+            except Exception:
+                request = {}
+            try:
+                response = json.loads(row["jarvos_response_json"] or "{}")
+            except Exception:
+                response = {}
+            domain = request.get("domain") or "unknown"
+            if domain in decisions:
+                continue
+            decisions[domain] = {
+                "action": response.get("action"),
+                "ts": row["ts"],
+            }
+        return decisions
     finally:
         conn.close()
 
