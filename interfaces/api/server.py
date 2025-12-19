@@ -88,6 +88,9 @@ bus.subscribe("ACTION_REFUSED", lambda p: recorder.record("ACTION_REFUSED", p))
 bus.subscribe("CONFIRMATION_REQUIRED", lambda p: recorder.record("CONFIRMATION_REQUIRED", p))
 bus.subscribe("CONSENT_REQUIRED", lambda p: recorder.record("CONSENT_REQUIRED", p))
 bus.subscribe("CONSENT_RECORDED", lambda p: recorder.record("CONSENT_RECORDED", p))
+bus.subscribe("DATA_CONSENT_REQUIRED", lambda p: recorder.record("DATA_CONSENT_REQUIRED", p))
+bus.subscribe("CONSENT_RECEIPT_RECORDED", lambda p: recorder.record("CONSENT_RECEIPT_RECORDED", p))
+bus.subscribe("CONSENT_REVOKED", lambda p: recorder.record("CONSENT_REVOKED", p))
 bus.subscribe("SANCTUARY_TOGGLED", lambda p: recorder.record("SANCTUARY_TOGGLED", p))
 
 
@@ -187,4 +190,3 @@ def main():
 
 if __name__ == "__main__":
     main()
-

@@ -39,8 +39,15 @@ class PolicyEngine:
                 reason="Invalid privilege level"
             )
 
+        confidence = action.get("confidence", 1.0)
+        if privilege >= 2 and isinstance(confidence, (int, float)):
+            if confidence < 0.5:
+                return PolicyDecision(
+                    allowed=False,
+                    reason="Insufficient confidence for high-stakes action"
+                )
+
         return PolicyDecision(
             allowed=True,
             reason="Policy check passed"
         )
-

@@ -17,6 +17,8 @@ from kernel.policy import PolicyEngine
 from kernel.audit import write_audit
 from kernel.state import STATE
 from kernel.confirm import ConfirmationManager
+from kernel.consent import ConsentRegistry
+from kernel.schema import validate_action_schema
 from kernel.channels import CHANNELS
 from typing import Optional
 
@@ -33,12 +35,15 @@ class ActionGate:
 
         # Confirmation + consent manager
         self.confirm = ConfirmationManager(ttl_seconds=300, level3_delay_seconds=5)
+        self.consent = ConsentRegistry()
 
         # Subscribe to governed events
         self.bus.subscribe("ACTION_REQUESTED", self.on_action_requested)
         self.bus.subscribe("SANCTUARY_TOGGLED", self.on_sanctuary_toggled)
         self.bus.subscribe("CONFIRMATION_GRANTED", self.on_confirmation_granted)
         self.bus.subscribe("CONSENT_DECLARED", self.on_consent_declared)
+        self.bus.subscribe("CONSENT_RECEIPT_DECLARED", self.on_consent_receipt_declared)
+        self.bus.subscribe("CONSENT_REVOKED", self.on_consent_revoked)
 
     # ---------- Sanctuary Mode ----------
 
@@ -115,12 +120,12 @@ class ActionGate:
         return True
 
     def _require_confirm_channel(
-    self,
-    token: str,
-    channel: str,
-    action: Optional[dict] = None,
-    purpose: str = ""
-) -> bool:
+        self,
+        token: str,
+        channel: str,
+        action: Optional[dict] = None,
+        purpose: str = "",
+    ) -> bool:
 
         """
         Enforce:
@@ -159,6 +164,13 @@ class ActionGate:
         action example:
             {"name": "FOCUS_START", "privilege_level": 2, "channel": "headset"}
         """
+        ok, reason = validate_action_schema(action)
+        if not ok:
+            event_type = "ACTION_REFUSED"
+            payload = {"action": action, "reason": reason}
+            self.bus.publish(event_type, payload)
+            write_audit(self.audit_log_path, event_type, payload)
+            return
 
         # 1) Sanctuary gate (global constitutional state)
         if STATE.sanctuary_enabled and not self._allowed_in_sanctuary(action):
@@ -172,6 +184,17 @@ class ActionGate:
         privilege = action.get("privilege_level", 0)
         if privilege >= 2:
             if not self._require_request_channel(action):
+                return
+            consent_ok, missing = self.consent.check_required(action)
+            if not consent_ok:
+                event_type = "DATA_CONSENT_REQUIRED"
+                payload = {
+                    "action": action,
+                    "missing_data_sources": missing,
+                    "reason": "Consent required for data sources",
+                }
+                self.bus.publish(event_type, payload)
+                write_audit(self.audit_log_path, event_type, payload)
                 return
 
         # 3) Level 3: consent + delay + confirmation
@@ -279,6 +302,102 @@ class ActionGate:
         self.bus.publish(event_type, out)
         write_audit(self.audit_log_path, event_type, out)
 
+    # ---------- Data consent receipts ----------
+
+    def on_consent_receipt_declared(self, payload: dict):
+        """
+        Payload:
+            {
+              "data_sources": ["calendar"],
+              "purpose": "...",
+              "scope": "...",
+              "retention": "...",
+              "statement": "I consent ...",
+              "channel": "watch"
+            }
+        """
+        data_sources = payload.get("data_sources") or []
+        purpose = (payload.get("purpose") or "").strip()
+        scope = payload.get("scope")
+        retention = payload.get("retention")
+        statement = (payload.get("statement") or "").strip()
+        channel = (payload.get("channel") or "").strip()
+
+        if not self._require_confirm_channel("", channel, action=None, purpose="consent receipt"):
+            return
+
+        if not isinstance(data_sources, list) or not data_sources:
+            event_type = "ACTION_REFUSED"
+            out = {"action": None, "reason": "Missing data_sources for consent receipt"}
+            self.bus.publish(event_type, out)
+            write_audit(self.audit_log_path, event_type, out)
+            return
+
+        if not purpose or scope is None or retention is None or not statement:
+            event_type = "ACTION_REFUSED"
+            out = {"action": None, "reason": "Missing purpose, scope, retention, or statement"}
+            self.bus.publish(event_type, out)
+            write_audit(self.audit_log_path, event_type, out)
+            return
+
+        if "i consent" not in statement.lower():
+            event_type = "ACTION_REFUSED"
+            out = {"action": None, "reason": "Consent statement must include: I consent"}
+            self.bus.publish(event_type, out)
+            write_audit(self.audit_log_path, event_type, out)
+            return
+
+        consent_ids = []
+        for src in data_sources:
+            if not isinstance(src, str) or not src.strip():
+                continue
+            consent_id = self.consent.record_receipt(
+                data_source=src.strip(),
+                purpose=purpose,
+                scope=scope,
+                retention=retention,
+                channel=channel,
+            )
+            consent_ids.append(consent_id)
+
+        event_type = "CONSENT_RECEIPT_RECORDED"
+        out = {
+            "consent_ids": consent_ids,
+            "data_sources": data_sources,
+            "purpose": purpose,
+            "scope": scope,
+            "retention": retention,
+            "channel": channel,
+        }
+        self.bus.publish(event_type, out)
+        write_audit(self.audit_log_path, event_type, out)
+
+    def on_consent_revoked(self, payload: dict):
+        """
+        Payload:
+            {"consent_id": "...", "channel": "watch"}
+        """
+        consent_id = (payload.get("consent_id") or "").strip()
+        channel = (payload.get("channel") or "").strip()
+
+        if not self._require_confirm_channel("", channel, action=None, purpose="consent revocation"):
+            return
+
+        if not consent_id:
+            event_type = "ACTION_REFUSED"
+            out = {"action": None, "reason": "Missing consent_id"}
+            self.bus.publish(event_type, out)
+            write_audit(self.audit_log_path, event_type, out)
+            return
+
+        ok = self.consent.revoke(consent_id)
+        event_type = "CONSENT_REVOKED" if ok else "ACTION_REFUSED"
+        out = {"consent_id": consent_id}
+        if not ok:
+            out["reason"] = "Consent id not found"
+        self.bus.publish(event_type, out)
+        write_audit(self.audit_log_path, event_type, out)
+
     # ---------- Confirmation path (Level 2 & Level 3) ----------
 
     def on_confirmation_granted(self, payload: dict):
@@ -343,4 +462,3 @@ class ActionGate:
         }
         self.bus.publish(event_type, payload)
         write_audit(self.audit_log_path, event_type, payload)
-

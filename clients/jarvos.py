@@ -71,6 +71,11 @@ def cmd_focus_start(args):
         "name": "FOCUS_START",
         "privilege_level": args.level,
         "channel": args.from_channel,
+        "purpose": args.purpose,
+        "scope": args.scope,
+        "retention": args.retention,
+        "confidence": args.confidence,
+        "data_sources": args.data_sources or [],
     }
     resp = post_event("ACTION_REQUESTED", payload, include=True)
     print_new_events(resp)
@@ -86,6 +91,28 @@ def cmd_confirm(args):
     print_new_events(resp)
 
 
+def cmd_consent_grant(args):
+    payload = {
+        "data_sources": args.data_sources,
+        "purpose": args.purpose,
+        "scope": args.scope,
+        "retention": args.retention,
+        "statement": args.statement,
+        "channel": args.from_channel,
+    }
+    resp = post_event("CONSENT_RECEIPT_DECLARED", payload, include=True)
+    print_new_events(resp)
+
+
+def cmd_consent_revoke(args):
+    payload = {
+        "consent_id": args.consent_id,
+        "channel": args.from_channel,
+    }
+    resp = post_event("CONSENT_REVOKED", payload, include=True)
+    print_new_events(resp)
+
+
 def main():
     p = argparse.ArgumentParser(prog="jarvos", description="JarvOS CLI Client")
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -96,6 +123,17 @@ def main():
     focus_start = focus_sub.add_parser("start")
     focus_start.add_argument("--level", type=int, default=2, help="Privilege level (default: 2)")
     focus_start.add_argument("--from", dest="from_channel", default="headset", help="Source channel")
+    focus_start.add_argument("--purpose", default="start focus session", help="Purpose for the action")
+    focus_start.add_argument("--scope", default="focus", help="Scope for the action")
+    focus_start.add_argument("--retention", default="session", help="Retention for the action")
+    focus_start.add_argument("--confidence", type=float, default=0.9, help="Confidence score (0-1)")
+    focus_start.add_argument(
+        "--data-source",
+        dest="data_sources",
+        action="append",
+        default=[],
+        help="Data source to access (repeatable)",
+    )
     focus_start.set_defaults(func=cmd_focus_start)
 
     confirm = sub.add_parser("confirm")
@@ -104,10 +142,36 @@ def main():
     confirm.add_argument("--reason", default="CLI confirm", help="Audit reason")
     confirm.set_defaults(func=cmd_confirm)
 
+    consent = sub.add_parser("consent")
+    consent_sub = consent.add_subparsers(dest="consent_cmd", required=True)
+
+    consent_grant = consent_sub.add_parser("grant")
+    consent_grant.add_argument(
+        "--data-source",
+        dest="data_sources",
+        action="append",
+        required=True,
+        help="Data source to consent to (repeatable)",
+    )
+    consent_grant.add_argument("--purpose", required=True, help="Purpose for data access")
+    consent_grant.add_argument("--scope", required=True, help="Scope for data access")
+    consent_grant.add_argument("--retention", required=True, help="Retention for data access")
+    consent_grant.add_argument(
+        "--statement",
+        default="I consent to this data access",
+        help="Consent statement (must include: I consent)",
+    )
+    consent_grant.add_argument("--from", dest="from_channel", default="watch", help="Consenting channel")
+    consent_grant.set_defaults(func=cmd_consent_grant)
+
+    consent_revoke = consent_sub.add_parser("revoke")
+    consent_revoke.add_argument("consent_id", help="Consent receipt id")
+    consent_revoke.add_argument("--from", dest="from_channel", default="watch", help="Consenting channel")
+    consent_revoke.set_defaults(func=cmd_consent_revoke)
+
     args = p.parse_args()
     args.func(args)
 
 
 if __name__ == "__main__":
     main()
-

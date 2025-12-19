@@ -33,7 +33,7 @@ Steps:
 
 CLI example:
 ```
-./clients/jarvos.py focus start --level 2 --from headset
+./clients/jarvos.py focus start --level 2 --from headset --purpose "start focus" --scope focus --retention session
 ./clients/jarvos.py confirm <token> --from watch --reason 'ok'
 ```
 
@@ -41,7 +41,7 @@ HTTP example (request + include results):
 ```
 curl -sS -X POST "http://127.0.0.1:7777/event?include=1&wait=0.1" \
   -H 'Content-Type: application/json' \
-  -d '{"type":"ACTION_REQUESTED","payload":{"name":"FOCUS_START","privilege_level":2,"channel":"headset"}}'
+  -d '{"type":"ACTION_REQUESTED","payload":{"name":"FOCUS_START","privilege_level":2,"channel":"headset","purpose":"start focus","scope":"focus","retention":"session","confidence":0.9,"data_sources":[]}}'
 ```
 
 HTTP example (confirm):
@@ -67,7 +67,7 @@ HTTP example (request):
 ```
 curl -sS -X POST "http://127.0.0.1:7777/event?include=1&wait=0.1" \
   -H 'Content-Type: application/json' \
-  -d '{"type":"ACTION_REQUESTED","payload":{"name":"FOCUS_START","privilege_level":3,"channel":"phone"}}'
+  -d '{"type":"ACTION_REQUESTED","payload":{"name":"FOCUS_START","privilege_level":3,"channel":"phone","purpose":"start focus","scope":"focus","retention":"session","confidence":0.9,"data_sources":[]}}'
 ```
 
 HTTP example (consent):
@@ -101,3 +101,4 @@ curl -sS "http://127.0.0.1:7777/events?since=12"
 - Unauthorized requester channel: `ACTION_REFUSED` (e.g., privilege >= 2 without `can_request`).
 - Unauthorized confirmer channel: `ACTION_REFUSED` (e.g., channel without `can_confirm`).
 - Sanctuary refusal: `ACTION_REFUSED` when sanctuary mode is enabled and the action is not allowed.
+- Missing data consent: `DATA_CONSENT_REQUIRED` with required data sources.
