@@ -4,6 +4,7 @@ const OMNI_DECIDE_URL = "http://127.0.0.1:7331/decide";
 const CORE_CHECK_INTERVAL_MS = 30000;
 let coreOnline = false;
 let lastCoreCheck = 0;
+// Self-test: browse a site, then check /event rows when core is running.
 
 function shouldAttemptCore() {
   return Date.now() - lastCoreCheck > CORE_CHECK_INTERVAL_MS || coreOnline;
@@ -57,7 +58,7 @@ function getDomainFromUrl(url) {
   }
 }
 
-function addTimeToDomain(domain, ms) {
+function addTimeToDomain(domain, ms, meta) {
   if (!domain || !ms || ms <= 0) {
     return;
   }
@@ -67,26 +68,32 @@ function addTimeToDomain(domain, ms) {
     chrome.storage.local.set({ usageStats });
     postToOmnisystem({
       source: "extension",
-      type: "TIME_ADD",
+      type: "TIME_UPDATE",
       domain,
-      payload: { ms },
+      payload: JSON.stringify({
+        delta_ms: ms,
+        tabId: meta && meta.tabId ? meta.tabId : null,
+        url: meta && meta.url ? meta.url : null,
+        ts: new Date().toISOString(),
+      }),
     });
   });
 }
 
-function handleTabChange(newTabId, newDomain) {
+function handleTabChange(newTabId, newDomain, newUrl) {
   const now = Date.now();
   chrome.storage.local.get({ [ACTIVE_TAB_KEY]: null }, (data) => {
     const prev = data[ACTIVE_TAB_KEY];
     if (prev && prev.domain && prev.startedAt) {
       const elapsed = now - prev.startedAt;
-      addTimeToDomain(prev.domain, elapsed);
+      addTimeToDomain(prev.domain, elapsed, { tabId: prev.tabId, url: prev.url });
     }
 
     chrome.storage.local.set({
       [ACTIVE_TAB_KEY]: {
         tabId: newTabId,
         domain: newDomain,
+        url: newUrl || null,
         startedAt: now,
       },
     });
@@ -108,7 +115,7 @@ chrome.tabs.onActivated.addListener((activeInfo) => {
     if (!domain) {
       return;
     }
-    handleTabChange(activeInfo.tabId, domain);
+    handleTabChange(activeInfo.tabId, domain, tab.url);
   });
 });
 
@@ -120,7 +127,7 @@ chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
   if (!domain) {
     return;
   }
-  handleTabChange(tabId, domain);
+  handleTabChange(tabId, domain, tab.url);
 });
 
 chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
@@ -242,7 +249,10 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
         source: "extension",
         type: "ATTENTION_PATTERN_DETECTED",
         domain: hostname,
-        payload: { adLikeCount },
+        payload: JSON.stringify({
+          adLikeCount,
+          ts: new Date().toISOString(),
+        }),
       });
       console.log("[Guardian] Attention pattern detected", hostname, adLikeCount);
       sendResponse({ ok: true });

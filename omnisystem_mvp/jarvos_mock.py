@@ -10,19 +10,22 @@ def jarvos_decide(intent: str, context: dict) -> dict:
     if "why" in intent_text:
         return {
             "action": "REFLECT",
-            "message": "Let's pause and reflect on the intention behind this request.",
+            "message": "Vale la pena detenerse un momento.",
+            "reason": "Pediste una explicación.",
             "confidence": 0.7,
         }
 
     if isinstance(time_spent, (int, float)) and time_spent > 20:
         return {
             "action": "INTERVENE",
-            "message": "You've been engaged for a while; a short pause could help.",
+            "message": "Un descanso corto puede ayudar.",
+            "reason": "Ha pasado un rato largo.",
             "confidence": 0.75,
         }
 
     return {
         "action": "NONE",
-        "message": "No intervention is needed right now.",
+        "message": "Todo puede seguir igual.",
+        "reason": "No hay señales suficientes.",
         "confidence": 0.4,
     }
