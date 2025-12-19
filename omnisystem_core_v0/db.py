@@ -96,20 +96,36 @@ def summary_today() -> List[Dict[str, Any]]:
     today_prefix = date.today().isoformat()
     try:
         rows = conn.execute(
-            """
-            SELECT
-                domain,
-                COUNT(*) AS total_events,
-                MAX(ts) AS last_seen,
-                SUM(CASE WHEN payload_json LIKE '%\"risk\"%' THEN 1 ELSE 0 END) AS risk_like
-            FROM events
-            WHERE ts LIKE ?
-            GROUP BY domain
-            ORDER BY total_events DESC
-            """,
+            "SELECT domain, type, ts, payload_json FROM events WHERE ts LIKE ?",
             (f"{today_prefix}%",),
         ).fetchall()
-        return [dict(row) for row in rows]
+        summary: Dict[str, Dict[str, Any]] = {}
+        for row in rows:
+            domain = row["domain"] or "unknown"
+            entry = summary.setdefault(
+                domain,
+                {"domain": domain, "total_events": 0, "last_seen": None, "risk_like": 0, "total_ms": 0},
+            )
+            entry["total_events"] += 1
+            ts = row["ts"]
+            if entry["last_seen"] is None or ts > entry["last_seen"]:
+                entry["last_seen"] = ts
+
+            payload_raw = row["payload_json"] or "{}"
+            try:
+                payload = json.loads(payload_raw)
+            except Exception:
+                payload = {}
+
+            if "risk" in payload:
+                entry["risk_like"] += 1
+
+            if row["type"] == "TIME_ADD":
+                ms = payload.get("ms")
+                if isinstance(ms, (int, float)) and ms > 0:
+                    entry["total_ms"] += ms
+
+        return sorted(summary.values(), key=lambda item: item["total_events"], reverse=True)
     finally:
         conn.close()
 

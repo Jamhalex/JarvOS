@@ -1,4 +1,34 @@
 const ACTIVE_TAB_KEY = "activeTabTracking";
+const OMNI_URL = "http://127.0.0.1:7331/event";
+const CORE_CHECK_INTERVAL_MS = 30000;
+let coreOnline = null;
+let lastCheckedTs = 0;
+
+async function postToOmnisystem(eventObj) {
+  const now = Date.now();
+  if (coreOnline === false && now - lastCheckedTs < CORE_CHECK_INTERVAL_MS) {
+    return;
+  }
+
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), 600);
+
+  try {
+    const resp = await fetch(OMNI_URL, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(eventObj),
+      signal: controller.signal,
+    });
+    clearTimeout(timeoutId);
+    coreOnline = resp.ok;
+    lastCheckedTs = now;
+  } catch (_err) {
+    clearTimeout(timeoutId);
+    coreOnline = false;
+    lastCheckedTs = now;
+  }
+}
 
 function getDomainFromUrl(url) {
   try {
@@ -17,6 +47,12 @@ function addTimeToDomain(domain, ms) {
     const usageStats = data.usageStats || {};
     usageStats[domain] = (usageStats[domain] || 0) + ms;
     chrome.storage.local.set({ usageStats });
+    postToOmnisystem({
+      source: "extension",
+      type: "TIME_ADD",
+      domain,
+      payload: { ms },
+    });
   });
 }
 
@@ -35,6 +71,12 @@ function handleTabChange(newTabId, newDomain) {
         domain: newDomain,
         startedAt: now,
       },
+    });
+    postToOmnisystem({
+      source: "extension",
+      type: "TAB_CHANGE",
+      domain: newDomain,
+      payload: { tabId: newTabId },
     });
   });
 }
@@ -64,7 +106,27 @@ chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
 });
 
 chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
-  if (!message || message.type !== "ATTENTION_PATTERN_DETECTED") {
+  if (!message) {
+    return;
+  }
+
+  if (message.type === "DS_UI_ACTION") {
+    const details = message.details || {};
+    const hostname = details.hostname;
+    const action = details.action;
+    if (hostname && action) {
+      postToOmnisystem({
+        source: "extension",
+        type: "UI_ACTION",
+        domain: hostname,
+        payload: { action },
+      });
+    }
+    sendResponse({ ok: true });
+    return;
+  }
+
+  if (message.type !== "ATTENTION_PATTERN_DETECTED") {
     return;
   }
 
@@ -81,6 +143,12 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
     const riskStats = data.riskStats || {};
     riskStats[hostname] = (riskStats[hostname] || 0) + 1;
     chrome.storage.local.set({ riskStats }, () => {
+      postToOmnisystem({
+        source: "extension",
+        type: "ATTENTION_PATTERN_DETECTED",
+        domain: hostname,
+        payload: { adLikeCount },
+      });
       console.log("[Guardian] Attention pattern detected", hostname, adLikeCount);
       sendResponse({ ok: true });
     });

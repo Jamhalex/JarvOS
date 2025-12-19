@@ -10,6 +10,17 @@ const attentionEconomyDomains = [
 const BANNER_ID = "dsg-attention-banner";
 const OVERLAY_ID = "dsg-protection-overlay";
 
+function notifyUiAction(action) {
+  const hostname = window.location.hostname;
+  if (!hostname) {
+    return;
+  }
+  chrome.runtime.sendMessage({
+    type: "DS_UI_ACTION",
+    details: { action, hostname },
+  });
+}
+
 function showAttentionBanner(adLikeCount) {
   if (document.getElementById(BANNER_ID)) {
     return;
@@ -50,6 +61,7 @@ function showAttentionBanner(adLikeCount) {
   banner.appendChild(text);
   banner.appendChild(closeButton);
   document.documentElement.appendChild(banner);
+  notifyUiAction("BANNER");
 }
 
 function showProtectionOverlay() {
@@ -109,6 +121,7 @@ function showProtectionOverlay() {
   card.appendChild(continueButton);
   overlay.appendChild(card);
   document.documentElement.appendChild(overlay);
+  notifyUiAction("OVERLAY");
 }
 
 function detectAttentionPatterns() {

@@ -16,6 +16,15 @@ Local-only governance core with SQLite, a minimal HTTP API, and a CLI (OmniShell
 python3 app.py
 ```
 
+## Extension sync (local-only)
+With the server running, the Digital Spirituality Guardian extension will POST events to:
+`http://127.0.0.1:7331/event`
+
+To verify:
+1. Start the server: `python3 app.py`
+2. Browse attention economy sites and trigger the banner/overlay.
+3. Run: `python3 omnishell.py today` to see domain summaries with `total_ms`.
+
 ## OmniShell (CLI)
 ```
 python3 omnishell.py status
