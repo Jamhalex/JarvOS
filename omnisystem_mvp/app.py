@@ -7,7 +7,7 @@ import sqlite3
 from datetime import datetime, timedelta
 import os
 
-from flask import Flask, request, Response
+from flask import Flask, request, Response, render_template
 
 import db
 from jarvos_mock import jarvos_decide
@@ -74,6 +74,16 @@ def _get_mode():
         return "soft"
 
 
+@app.route("/", methods=["GET"])
+def index():
+    return render_template("index.html")
+
+
+@app.route("/ui/health", methods=["GET"])
+def ui_health():
+    return {"ok": True, "ts": _now_iso(), "mode": _get_mode()}
+
+
 @app.route("/event", methods=["POST"])
 def post_event():
     data = request.get_json(silent=True) or {}
@@ -95,6 +105,25 @@ def post_event():
         payload_text = json.dumps(payload)
     db.insert_event(_now_iso(), source, event_type, domain, payload_text)
     return {"status": "ok"}
+
+
+@app.route("/audit", methods=["GET"])
+def get_audit():
+    limit = request.args.get("limit", "50")
+    try:
+        limit_val = max(1, min(int(limit), 200))
+    except Exception:
+        limit_val = 50
+    conn = sqlite3.connect(_db_path())
+    try:
+        rows = conn.execute(
+            "SELECT * FROM audit ORDER BY id DESC LIMIT ?",
+            (limit_val,),
+        ).fetchall()
+    finally:
+        conn.close()
+    audit = [dict(zip(["id", "ts", "user_input", "jarvos_request", "jarvos_response", "result"], row)) for row in rows]
+    return Response(json.dumps(audit), mimetype="application/json")
 
 
 @app.route("/journal", methods=["POST"])
@@ -231,6 +260,20 @@ def post_interact():
             json.dumps({"action": "REFLECT", "shaped": shaped}),
         )
         return Response(shaped, mimetype="text/plain")
+
+    if normalized in ("mode soft", "mode strict"):
+        mode = normalized.split()[-1]
+        with open(CONFIG_PATH, "w", encoding="utf-8") as f:
+            json.dump({"mode": mode}, f)
+        response_text = f"Modo actualizado a {mode}."
+        db.insert_audit(
+            _now_iso(),
+            user_input,
+            json.dumps({"intent": "mode", "mode": mode}),
+            json.dumps({"action": "NONE", "message": response_text, "reason": "Cambio de modo."}),
+            json.dumps({"action": "NONE", "shaped": response_text}),
+        )
+        return Response(response_text, mimetype="text/plain")
 
     if normalized == "why last":
         last = db.get_last_audit()

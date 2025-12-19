@@ -7,6 +7,9 @@ Local MVP with SQLite, Flask API, and a calm CLI.
 python3 app.py
 ```
 
+## Open the app
+Visit: `http://127.0.0.1:7331`
+
 ## OmniShell
 ```
 python3 omnishell.py
@@ -31,6 +34,7 @@ curl -sS -X POST http://127.0.0.1:7331/interact \
 4. Type: `week`
 5. Type: `pattern`
 6. Type: `week reflection`
+7. Open the app at `http://127.0.0.1:7331` and try the quick actions.
 
 ## Troubleshooting
 - If the extension cannot reach `http://127.0.0.1:7331`, confirm the server is running.

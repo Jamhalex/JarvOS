@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Omnisystem</title>
+    <link rel="stylesheet" href="/static/app.css" />
+  </head>
+  <body>
+    <header class="header">
+      <div class="brand">
+        <h1>Omnisystem</h1>
+        <div class="status">
+          <span id="status-indicator" class="dot"></span>
+          <span id="status-text">Offline</span>
+        </div>
+      </div>
+      <div class="mode">
+        Modo: <span id="mode-label">soft</span>
+      </div>
+    </header>
+
+    <main class="main">
+      <section class="card">
+        <h2>Buenos días</h2>
+        <pre id="morning-text">Cargando...</pre>
+      </section>
+
+      <section class="card chat">
+        <h2>Bitácora</h2>
+        <div id="transcript" class="transcript"></div>
+        <div class="composer">
+          <input id="chat-input" type="text" placeholder="Escribe aquí..." />
+          <button id="send-button">Enviar</button>
+        </div>
+      </section>
+
+      <section class="card">
+        <h2>Acciones rápidas</h2>
+        <div class="actions">
+          <button data-command="today">Hoy</button>
+          <button data-command="week">Semana</button>
+          <button data-command="pattern">Patrones</button>
+          <button data-command="why last">Por qué</button>
+          <button data-command="when i wrote this">Cuando escribí</button>
+          <button data-command="receipts">Recibos</button>
+        </div>
+      </section>
+
+      <section class="card">
+        <details>
+          <summary>Datos recientes</summary>
+          <div class="drawer">
+            <button id="load-events">Eventos recientes</button>
+            <button id="load-audit">Auditoría reciente</button>
+            <div id="data-output" class="data-output"></div>
+          </div>
+        </details>
+      </section>
+
+      <section class="card">
+        <details>
+          <summary>Controles</summary>
+          <div class="drawer">
+            <div class="controls">
+              <button data-command="mode soft">Modo suave</button>
+              <button data-command="mode strict">Modo estricto</button>
+              <button data-command="export today">Exportar hoy</button>
+              <button data-command="export all">Exportar todo</button>
+              <button id="delete-all">Eliminar todo</button>
+              <button id="confirm-delete" class="hidden">Confirmar eliminar todo</button>
+            </div>
+            <p class="note">La eliminación requiere confirmación.</p>
+          </div>
+        </details>
+      </section>
+    </main>
+
+    <script src="/static/app.js"></script>
+  </body>
+</html>
