@@ -1,12 +1,15 @@
 const ACTIVE_TAB_KEY = "activeTabTracking";
 const OMNI_URL = "http://127.0.0.1:7331/event";
 const CORE_CHECK_INTERVAL_MS = 30000;
-let coreOnline = null;
-let lastCheckedTs = 0;
+let coreOnline = false;
+let lastCoreCheck = 0;
+
+function shouldAttemptCore() {
+  return Date.now() - lastCoreCheck > CORE_CHECK_INTERVAL_MS || coreOnline;
+}
 
 async function postToOmnisystem(eventObj) {
-  const now = Date.now();
-  if (coreOnline === false && now - lastCheckedTs < CORE_CHECK_INTERVAL_MS) {
+  if (!shouldAttemptCore()) {
     return;
   }
 
@@ -22,11 +25,11 @@ async function postToOmnisystem(eventObj) {
     });
     clearTimeout(timeoutId);
     coreOnline = resp.ok;
-    lastCheckedTs = now;
+    lastCoreCheck = Date.now();
   } catch (_err) {
     clearTimeout(timeoutId);
     coreOnline = false;
-    lastCheckedTs = now;
+    lastCoreCheck = Date.now();
   }
 }
 

@@ -23,7 +23,7 @@ With the server running, the Digital Spirituality Guardian extension will POST e
 To verify:
 1. Start the server: `python3 app.py`
 2. Browse attention economy sites and trigger the banner/overlay.
-3. Run: `python3 omnishell.py today` to see domain summaries with `total_ms`.
+3. Run: `python3 omnishell.py today` to see domain summaries with `total_ms` and event counts.
 
 ## OmniShell (CLI)
 ```

@@ -91,7 +91,7 @@ def fetch_audit(limit: int = 50) -> List[Dict[str, Any]]:
         conn.close()
 
 
-def summary_today() -> List[Dict[str, Any]]:
+def summary_today() -> Dict[str, Any]:
     conn = connect()
     today_prefix = date.today().isoformat()
     try:
@@ -104,7 +104,14 @@ def summary_today() -> List[Dict[str, Any]]:
             domain = row["domain"] or "unknown"
             entry = summary.setdefault(
                 domain,
-                {"domain": domain, "total_events": 0, "last_seen": None, "risk_like": 0, "total_ms": 0},
+                {
+                    "domain": domain,
+                    "total_events": 0,
+                    "last_seen": None,
+                    "risk_like": 0,
+                    "total_ms": 0,
+                    "counts": {},
+                },
             )
             entry["total_events"] += 1
             ts = row["ts"]
@@ -117,6 +124,9 @@ def summary_today() -> List[Dict[str, Any]]:
             except Exception:
                 payload = {}
 
+            event_type = row["type"] or "UNKNOWN"
+            entry["counts"][event_type] = entry["counts"].get(event_type, 0) + 1
+
             if "risk" in payload:
                 entry["risk_like"] += 1
 
@@ -125,7 +135,10 @@ def summary_today() -> List[Dict[str, Any]]:
                 if isinstance(ms, (int, float)) and ms > 0:
                     entry["total_ms"] += ms
 
-        return sorted(summary.values(), key=lambda item: item["total_events"], reverse=True)
+        return {
+            "date": today_prefix,
+            "domains": sorted(summary.values(), key=lambda item: item["total_events"], reverse=True),
+        }
     finally:
         conn.close()
 

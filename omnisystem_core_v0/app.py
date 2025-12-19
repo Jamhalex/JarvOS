@@ -91,7 +91,7 @@ class OmnisystemHandler(BaseHTTPRequestHandler):
 
         if parsed.path == "/summary/today":
             summary = db.summary_today()
-            return self._json(200, {"ok": True, "summary": summary})
+            return self._json(200, {"ok": True, **summary})
 
         if parsed.path == "/events":
             qs = parse_qs(parsed.query)
