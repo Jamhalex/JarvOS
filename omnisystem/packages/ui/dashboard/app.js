@@ -361,6 +361,73 @@ async function refreshAirlock() {
   });
 }
 
+async function refreshImmune() {
+  const subject = qs("#immune-subject").value.trim();
+  const qsParams = new URLSearchParams();
+  if (subject) qsParams.set("subject_id", subject);
+  const data = await api(`/immune/interventions?${qsParams.toString()}`);
+  const interventions = data.interventions || [];
+  qs("#immune-list").innerHTML = interventions
+    .map(
+      (item) => `
+        <div class="card">
+          <strong>${item.trigger_type}</strong>
+          <p>${item.intervention_id}</p>
+          <p>Status: ${item.status}</p>
+          <div class="actions">
+            <button data-immune-view="${item.intervention_id}">View</button>
+            <button data-immune-apply="${item.intervention_id}">Apply</button>
+            <button data-immune-override="${item.intervention_id}">Override</button>
+            <button data-immune-snooze="${item.intervention_id}">Snooze</button>
+          </div>
+        </div>
+      `
+    )
+    .join("");
+  qsAll("[data-immune-view]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const detail = interventions.find((i) => i.intervention_id === btn.dataset.immuneView);
+      qs("#immune-detail").textContent = JSON.stringify(detail, null, 2);
+    });
+  });
+  qsAll("[data-immune-apply]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const plan = await api(`/immune/interventions/${btn.dataset.immuneApply}/apply`, {
+        method: "POST",
+      });
+      qs("#immune-detail").textContent = JSON.stringify(plan, null, 2);
+      refreshAirlock();
+    });
+  });
+  qsAll("[data-immune-override]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const acknowledgement = prompt("Type acknowledgement to override:");
+      if (!acknowledgement) return;
+      const result = await api(`/immune/interventions/${btn.dataset.immuneOverride}/override`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ acknowledgement }),
+      });
+      qs("#immune-detail").textContent = JSON.stringify(result, null, 2);
+      refreshImmune();
+    });
+  });
+  qsAll("[data-immune-snooze]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const expires_at = prompt("Snooze until (ISO8601):");
+      if (!expires_at) return;
+      const result = await api(`/immune/interventions/${btn.dataset.immuneSnooze}/snooze`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ expires_at }),
+      });
+      qs("#immune-detail").textContent = JSON.stringify(result, null, 2);
+      refreshImmune();
+    });
+  });
+  const state = await api("/immune/state");
+  qs("#immune-state").textContent = JSON.stringify(state.state || {}, null, 2);
+}
 qs("#submit-event").addEventListener("click", async () => {
   const raw = qs("#event-json").value.trim();
   if (!raw) return;
@@ -502,6 +569,16 @@ qs("#twin-build").addEventListener("click", async () => {
   qs("#twin-build-result").textContent = JSON.stringify(result, null, 2);
   refreshTwin();
 });
+qs("#immune-evaluate").addEventListener("click", async () => {
+  const subject_id = qs("#immune-subject").value.trim() || "miami";
+  const result = await api("/immune/evaluate", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ subject_id }),
+  });
+  qs("#immune-eval-result").textContent = JSON.stringify(result, null, 2);
+  refreshImmune();
+});
 
 refreshStatus();
 refreshAudit();
@@ -514,3 +591,4 @@ refreshSessions();
 refreshPolicyPack();
 refreshReputation();
 refreshTwin();
+refreshImmune();

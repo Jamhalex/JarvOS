@@ -24,6 +24,7 @@
         <button data-tab="sessions">Sessions</button>
         <button data-tab="reputation">Reputation</button>
         <button data-tab="twin">Twin</button>
+        <button data-tab="immune">Immune</button>
         <button data-tab="core">Core</button>
       </nav>
     </header>
@@ -174,6 +175,32 @@
           <div class="card">
             <h3>Recommendations</h3>
             <div id="twin-recommendations"></div>
+          </div>
+        </div>
+      </section>
+
+      <section id="immune" class="panel">
+        <h2>Attention Immune System</h2>
+        <div class="card">
+          <h3>Evaluate Triggers</h3>
+          <div class="filters">
+            <input id="immune-subject" placeholder="subject_id" />
+            <button id="immune-evaluate">Evaluate</button>
+          </div>
+          <pre id="immune-eval-result"></pre>
+        </div>
+        <div class="split">
+          <div class="card">
+            <h3>Interventions</h3>
+            <div id="immune-list"></div>
+          </div>
+          <div class="card">
+            <h3>Details</h3>
+            <pre id="immune-detail"></pre>
+          </div>
+          <div class="card">
+            <h3>Active Protections</h3>
+            <pre id="immune-state"></pre>
           </div>
         </div>
       </section>
