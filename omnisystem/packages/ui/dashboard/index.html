@@ -20,6 +20,7 @@
         <button data-tab="jarvos">JarvOS</button>
         <button data-tab="agent">Agent Smith</button>
         <button data-tab="data-core">Data Core</button>
+        <button data-tab="airlock">Airlock</button>
         <button data-tab="core">Core</button>
       </nav>
     </header>
@@ -83,6 +84,25 @@
           <div class="card">
             <h3>Item Detail</h3>
             <pre id="item-detail"></pre>
+          </div>
+        </div>
+      </section>
+
+      <section id="airlock" class="panel">
+        <h2>Airlock</h2>
+        <div class="split">
+          <div class="card">
+            <h3>Plans</h3>
+            <div class="filters">
+              <input id="airlock-approval-token" placeholder="approval token (type APPROVE)" />
+              <input id="airlock-consent-id" placeholder="consent_id for approval" />
+              <button id="airlock-refresh">Refresh</button>
+            </div>
+            <div id="airlock-list"></div>
+          </div>
+          <div class="card">
+            <h3>Plan Detail</h3>
+            <pre id="airlock-detail"></pre>
           </div>
         </div>
       </section>

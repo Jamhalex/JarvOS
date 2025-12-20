@@ -156,6 +156,93 @@ async function refreshDsar() {
   });
 }
 
+async function refreshAirlock() {
+  const data = await api("/airlock/plans");
+  const plans = data.plans || [];
+  qs("#airlock-list").innerHTML = plans
+    .map(
+      (plan) => `
+        <div class="card">
+          <strong>${plan.action_type}</strong>
+          <p>${plan.plan_id}</p>
+          <p>Status: ${plan.status}</p>
+          <div class="actions">
+            <button data-airlock-view="${plan.plan_id}">View</button>
+            <button data-airlock-preview="${plan.plan_id}">Preview</button>
+            <button data-airlock-approve="${plan.plan_id}">Approve</button>
+            <button data-airlock-execute="${plan.plan_id}">Execute</button>
+            <button data-airlock-cancel="${plan.plan_id}">Cancel</button>
+          </div>
+        </div>
+      `
+    )
+    .join("");
+
+  qsAll("[data-airlock-view]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const detail = await api(`/airlock/plan/${btn.dataset.airlockView}`);
+      qs("#airlock-detail").textContent = JSON.stringify(detail.plan, null, 2);
+    });
+  });
+
+  qsAll("[data-airlock-preview]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const result = await api(`/airlock/plan/${btn.dataset.airlockPreview}/preview`, {
+        method: "POST",
+      });
+      qs("#airlock-detail").textContent = JSON.stringify(result, null, 2);
+      refreshAirlock();
+      refreshAudit();
+    });
+  });
+
+  qsAll("[data-airlock-approve]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const token = qs("#airlock-approval-token").value.trim();
+      const consentId = qs("#airlock-consent-id").value.trim();
+      if (!token || token.toUpperCase() !== "APPROVE") {
+        alert("Type APPROVE as the approval token.");
+        return;
+      }
+      const result = await api(`/airlock/plan/${btn.dataset.airlockApprove}/approve`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ approval_token: token, consent_id: consentId }),
+      });
+      qs("#airlock-detail").textContent = JSON.stringify(result, null, 2);
+      refreshAirlock();
+      refreshAudit();
+    });
+  });
+
+  qsAll("[data-airlock-execute]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      if (!confirm("Execute this plan?")) return;
+      const result = await api(`/airlock/plan/${btn.dataset.airlockExecute}/execute`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ actor_role: "user" }),
+      });
+      qs("#airlock-detail").textContent = JSON.stringify(result, null, 2);
+      refreshAirlock();
+      refreshAudit();
+      refreshItems();
+    });
+  });
+
+  qsAll("[data-airlock-cancel]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      if (!confirm("Cancel this plan?")) return;
+      const result = await api(`/airlock/plan/${btn.dataset.airlockCancel}/cancel`, {
+        method: "POST",
+      });
+      qs("#airlock-detail").textContent = JSON.stringify(result, null, 2);
+      refreshAirlock();
+      refreshAudit();
+    });
+  });
+}
+
 qs("#submit-event").addEventListener("click", async () => {
   const raw = qs("#event-json").value.trim();
   if (!raw) return;
@@ -235,6 +322,7 @@ qs("#jarvos-export-manifest").addEventListener("click", async () => {
 
 qs("#refresh-items").addEventListener("click", refreshItems);
 qs("#audit-search").addEventListener("input", refreshAudit);
+qs("#airlock-refresh").addEventListener("click", refreshAirlock);
 
 refreshStatus();
 refreshAudit();
@@ -242,3 +330,4 @@ refreshConsents();
 refreshItems();
 refreshDecisions();
 refreshDsar();
+refreshAirlock();

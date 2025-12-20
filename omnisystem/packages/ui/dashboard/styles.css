@@ -157,6 +157,12 @@ pre {
   margin-bottom: 14px;
 }
 
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
 input {
   padding: 8px;
   border-radius: 10px;

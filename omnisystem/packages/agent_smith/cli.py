@@ -6,6 +6,7 @@ from datetime import datetime, timezone
 
 from omnisystem.packages.agent_smith.orchestrator import handle_event
 from omnisystem.packages.agent_smith.interpreters.dsar_templates import generate_dsar_template
+from omnisystem.packages.core.airlock.engine import create_action_plan
 from omnisystem.packages.core.dsar.store import get_case
 from omnisystem.packages.core.dsar.workflow import (
     attach_artifact,
@@ -93,6 +94,15 @@ def main() -> int:
     dsar_ingest = dsar_sub.add_parser("ingest-export", help="Ingest DSAR export zip")
     dsar_ingest.add_argument("case_id")
     dsar_ingest.add_argument("--path", required=True)
+
+    dsar_plan = dsar_sub.add_parser("plan-email", help="Create DSAR email action plan")
+    dsar_plan.add_argument("case_id")
+    dsar_plan.add_argument("--to", default="")
+    dsar_plan.add_argument("--subject", default="")
+    dsar_plan.add_argument("--confidence", type=float, default=0.9)
+    dsar_plan.add_argument("--consent-id", default="")
+    dsar_plan.add_argument("--scopes", default="data_rights,external.send.email")
+    dsar_plan.add_argument("--retention", default="30d")
 
     prefs = sub.add_parser("prefs", help="Preference profile commands")
     prefs_sub = prefs.add_subparsers(dest="prefs_cmd", required=True)
@@ -225,6 +235,30 @@ def main() -> int:
             return 0
         if args.dsar_cmd == "ingest-export":
             result = ingest_export(args.case_id, args.path, profile)
+            print(json.dumps(result, ensure_ascii=True))
+            return 0
+        if args.dsar_cmd == "plan-email":
+            case = get_case(args.case_id)
+            if not case:
+                print(json.dumps({"error": "case_not_found"}, ensure_ascii=True))
+                return 1
+            controller = case.get("controller", "")
+            to_addr = args.to or f"privacy@{str(controller).lower()}.com"
+            subject = args.subject or f"DSAR {case.get('request_type', 'ACCESS')} request"
+            body_text = generate_dsar_template(case, profile)
+            scopes = [s.strip() for s in args.scopes.split(",") if s.strip()]
+            result = create_action_plan(
+                created_by="agent_smith",
+                action_type="SEND_EMAIL",
+                purpose="dsar request",
+                scopes=scopes,
+                retention=args.retention,
+                confidence=args.confidence,
+                target={"kind": "email", "to": to_addr, "subject": subject},
+                payload={"body_text": body_text, "dsar_case_id": args.case_id},
+                consent_id=args.consent_id,
+                capability_id="email.filesystem_outbox",
+            )
             print(json.dumps(result, ensure_ascii=True))
             return 0
 
