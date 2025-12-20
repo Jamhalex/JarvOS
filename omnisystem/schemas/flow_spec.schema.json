@@ -1,0 +1,37 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "FlowSpec",
+  "type": "object",
+  "properties": {
+    "flow_id": { "type": "string" },
+    "name": { "type": "string" },
+    "domain": { "type": "string" },
+    "start_url": { "type": "string" },
+    "steps": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "type": { "type": "string" },
+          "url": { "type": "string" },
+          "selector": { "type": "string" },
+          "value_ref": { "type": "string" },
+          "note": { "type": "string" }
+        }
+      }
+    },
+    "mode": { "type": "string" },
+    "stop_conditions": { "type": "array", "items": { "type": "string" } },
+    "redaction_rules": { "type": "array", "items": { "type": "string" } }
+  },
+  "required": [
+    "flow_id",
+    "name",
+    "domain",
+    "start_url",
+    "steps",
+    "mode",
+    "stop_conditions",
+    "redaction_rules"
+  ]
+}
