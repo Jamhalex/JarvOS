@@ -33,11 +33,11 @@ def create_consent(purpose: str, scope: str, retention: str, source: str) -> str
     return consent_id
 
 
-def is_consent_valid(consent_id: str) -> bool:
+def get_consent(consent_id: str) -> Dict[str, Any]:
     runtime_dir = _ensure_runtime()
     path = os.path.join(runtime_dir, "consent.jsonl")
     if not os.path.exists(path):
-        return False
+        return {}
     with open(path, "r", encoding="utf-8") as f:
         for line in f:
             line = line.strip()
@@ -48,8 +48,12 @@ def is_consent_valid(consent_id: str) -> bool:
             except json.JSONDecodeError:
                 continue
             if data.get("consent_id") == consent_id:
-                return True
-    return False
+                return data
+    return {}
+
+
+def is_consent_valid(consent_id: str) -> bool:
+    return bool(get_consent(consent_id))
 
 
 def log_audit(

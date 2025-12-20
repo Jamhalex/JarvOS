@@ -1,0 +1,14 @@
+{
+  "event_id": "evt_policy_1",
+  "event_type": "COOKIE_ACCEPTED",
+  "timestamp": "2025-12-19T12:15:00Z",
+  "source": "browser",
+  "purpose": "capture consent receipt",
+  "scope": "cookies",
+  "retention": "365d",
+  "confidence": 0.9,
+  "payload": {
+    "domain": "health.example.com",
+    "categories": ["health"]
+  }
+}

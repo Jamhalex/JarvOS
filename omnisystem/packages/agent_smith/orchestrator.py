@@ -3,7 +3,8 @@ import zipfile
 from typing import Any, Dict, List
 
 from omnisystem.packages.agent_smith.shared.event import AgentSmithEvent, event_from_dict
-from omnisystem.packages.core.consent_audit import create_consent, log_audit
+from omnisystem.packages.core.consent_audit import create_consent, get_consent, is_consent_valid, log_audit
+from omnisystem.packages.core.kernel.policy import evaluate_event
 from omnisystem.packages.data_core.store import store_record
 
 
@@ -57,6 +58,18 @@ def _detect_takeout_sources(path: str) -> List[str]:
     return detected
 
 
+def _minimize_record(record: Dict[str, Any]) -> Dict[str, Any]:
+    minimized = dict(record)
+    payload = record.get("payload") or {}
+    minimized_payload = {}
+    if "domain" in payload:
+        minimized_payload["domain"] = payload.get("domain")
+    if "categories" in payload:
+        minimized_payload["categories"] = payload.get("categories")
+    minimized["payload"] = minimized_payload
+    return minimized
+
+
 def handle_event(event: Any) -> Dict[str, Any]:
     if isinstance(event, AgentSmithEvent):
         e = event
@@ -64,7 +77,21 @@ def handle_event(event: Any) -> Dict[str, Any]:
         e = event_from_dict(event)
 
     consent_id = create_consent(e.purpose, e.scope, e.retention, e.source)
-    decision = "ALLOW" if e.confidence >= 0.5 else "DEGRADE"
+    consent_record = get_consent(consent_id)
+    consent_scope = consent_record.get("scope", "")
+    actor_role = str(e.payload.get("actor_role", "agent"))
+    policy = evaluate_event(
+        {
+            "event_id": e.event_id,
+            "event_type": e.event_type,
+            "confidence": e.confidence,
+            "payload": e.payload,
+        },
+        consent_id,
+        actor_role,
+        consent_scope,
+    )
+    decision = policy["decision"]
 
     record: Dict[str, Any] = {
         "record_id": "",
@@ -123,16 +150,29 @@ def handle_event(event: Any) -> Dict[str, Any]:
         what = f"Cookie consent accepted for {domain}"
         why = f"Consent captured for {domain}"
 
+    policy_reason = policy["reason"]
+    data_used["policy_reason"] = policy_reason
+
+    if not is_consent_valid(consent_id):
+        decision = "REFUSE"
+        policy_reason = "Consent missing or invalid"
+        data_used = {"event_type": e.event_type, "consent_id": consent_id}
+
     audit_id = log_audit(
         what=what,
-        why=why,
+        why=policy_reason if decision != "ALLOW" else why,
         data_used=data_used,
         decision=decision,
-        confidence=e.confidence,
+        confidence=policy["confidence_used"],
     )
 
     record["audit_id"] = audit_id
-    stored_id = store_record(record)
+
+    stored_id = None
+    if decision == "ALLOW":
+        stored_id = store_record(record)
+    elif decision == "DEGRADE":
+        stored_id = store_record(_minimize_record(record))
 
     return {
         "status": "ok",

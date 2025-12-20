@@ -6,8 +6,9 @@
   "purpose": "import takeout folder",
   "scope": "personal",
   "retention": "90d",
-  "confidence": 0.66,
+  "confidence": 0.9,
   "payload": {
-    "path": "omnisystem/tests/fixtures/takeout"
+    "path": "omnisystem/tests/fixtures/takeout",
+    "actor_role": "user"
   }
 }
