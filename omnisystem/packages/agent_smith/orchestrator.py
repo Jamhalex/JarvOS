@@ -82,6 +82,8 @@ def handle_event(event: Any) -> Dict[str, Any]:
         "decision": decision,
     }
 
+    what = f"{e.event_type}:{e.event_id}"
+    why = e.purpose
     data_used = {"event_type": e.event_type, "payload_keys": list(e.payload.keys())}
     if e.event_type == "INGEST_ZIP":
         zip_path = str(e.payload.get("path", ""))
@@ -107,10 +109,23 @@ def handle_event(event: Any) -> Dict[str, Any]:
             "folder_path": folder_path,
             "file_count": inventory["summary"]["file_count"],
         }
+    elif e.event_type == "COOKIE_ACCEPTED":
+        domain = str(e.payload.get("domain", ""))
+        categories = list(e.payload.get("categories") or [])
+        record["domain"] = domain
+        record["categories"] = categories
+        record["timestamp"] = e.timestamp
+        data_used = {
+            "event_type": e.event_type,
+            "domain": domain,
+            "categories": categories,
+        }
+        what = f"Cookie consent accepted for {domain}"
+        why = f"Consent captured for {domain}"
 
     audit_id = log_audit(
-        what=f"{e.event_type}:{e.event_id}",
-        why=e.purpose,
+        what=what,
+        why=why,
         data_used=data_used,
         decision=decision,
         confidence=e.confidence,
