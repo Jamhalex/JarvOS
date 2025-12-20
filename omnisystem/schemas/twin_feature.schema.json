@@ -1,0 +1,27 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "TwinFeature",
+  "type": "object",
+  "properties": {
+    "feature_id": { "type": "string" },
+    "subject_id": { "type": "string" },
+    "feature_type": { "type": "string" },
+    "computed_at": { "type": "string" },
+    "window": { "type": "string" },
+    "value": { "type": "object" },
+    "sources": { "type": "array", "items": { "type": "string" } },
+    "confidence": { "type": "number" },
+    "deletable": { "type": "boolean" }
+  },
+  "required": [
+    "feature_id",
+    "subject_id",
+    "feature_type",
+    "computed_at",
+    "window",
+    "value",
+    "sources",
+    "confidence",
+    "deletable"
+  ]
+}
