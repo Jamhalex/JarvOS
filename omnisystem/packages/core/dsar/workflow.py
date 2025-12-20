@@ -14,6 +14,7 @@ from omnisystem.packages.core.dsar.store import (
 from omnisystem.packages.core.identity.profile import IdentityProfile
 from omnisystem.packages.core.kernel.policy import evaluate_event
 from omnisystem.packages.data_core.store import store_record
+from omnisystem.packages.core.reputation.store import update_dsar_history
 
 
 def _owner_claim_summary(profile: IdentityProfile) -> Dict[str, Any]:
@@ -106,6 +107,7 @@ def create_dsar_case(
     case_id = create_case(subject_id, controller, request_type)
     summary = _owner_claim_summary(profile)
     set_owner_claim_summary(case_id, summary)
+    update_dsar_history(controller, "CREATED")
     audit_id = log_audit(
         what="DSAR_CREATE",
         why="Case created",
@@ -130,6 +132,8 @@ def attach_artifact(case_id: str, kind: str, path_or_ref: str) -> Dict[str, Any]
 
 def set_case_status(case_id: str, status: str) -> Dict[str, Any]:
     case = update_status(case_id, status)
+    if case and case.get("controller"):
+        update_dsar_history(case.get("controller"), status)
     audit_id = log_audit(
         what="DSAR_STATUS",
         why=f"Status set to {status}",
@@ -163,6 +167,8 @@ def ingest_export(case_id: str, export_path: str, profile: IdentityProfile) -> D
     stored_id = store_record(record)
     add_artifact(case_id, "EXPORT", export_path)
     case = update_status(case_id, "FULFILLED")
+    if case and case.get("controller"):
+        update_dsar_history(case.get("controller"), "FULFILLED")
     audit_id = log_audit(
         what="DSAR_EXPORT_INGEST",
         why="Export ingested",

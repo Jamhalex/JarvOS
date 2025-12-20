@@ -22,6 +22,9 @@ from omnisystem.packages.core.connectors.email import send_email
 from omnisystem.packages.core.connectors.http import redact_body, redact_headers, send_http
 from omnisystem.packages.core.kernel.action_gate import evaluate_airlock_action
 from omnisystem.packages.core.policy.allowlist import is_allowed
+from omnisystem.packages.core.policy.packs.loader import load_active_pack
+from omnisystem.packages.core.policy.risk_score import score as risk_score
+from omnisystem.packages.core.reputation.store import get_site, upsert_site
 from omnisystem.packages.core.identity.session_vault import get_preferences, get_session_metadata
 from omnisystem.packages.data_core.store import store_record
 
@@ -251,14 +254,38 @@ def execute_action_plan(plan_id: str, actor_role: str = "user") -> Dict[str, Any
                     updated = set_status(plan_id, "FAILED")
                     return {"decision": "REFUSE", "audit_id": audit_id, "plan": updated}
         prefs = get_preferences()
+        pack = load_active_pack()
+        domain = str(flow_spec.get("domain") or "")
+        site_profile = get_site(domain) if domain else {}
+        if domain and not site_profile:
+            site_profile = upsert_site(domain, {})
+        risk = risk_score(
+            {"action_type": plan.get("action_type", ""), "payload": plan.get("payload") or {}},
+            site_profile,
+            pack,
+        )
         allow_use = "external.session.use" in (plan.get("scopes") or []) or bool(
             prefs.get("allow_reuse_minutes", 0)
         )
         allow_save = "external.session.save" in (plan.get("scopes") or [])
+        if risk["level"] == "HIGH":
+            allow_use = False
+        mode = str(flow_spec.get("mode") or "READ_ONLY").upper()
+        if mode == "SUBMIT_ENABLED" and risk["level"] == "HIGH" and not payload.get("risk_override"):
+            audit_id = log_audit(
+                what="AIRLOCK_EXECUTE",
+                why="High-risk automation blocks SUBMIT_ENABLED",
+                data_used={"risk": {"score": risk["score"], "level": risk["level"]}},
+                decision="REFUSE",
+                confidence=float(plan.get("confidence") or 0.0),
+            )
+            add_audit_id(plan_id, audit_id)
+            updated = set_status(plan_id, "FAILED")
+            return {"decision": "REFUSE", "audit_id": audit_id, "plan": updated}
         flow_spec["session_controls"] = {
             "allow_use": allow_use,
             "allow_save": allow_save,
-            "ttl_minutes": int(payload.get("ttl_minutes") or 60),
+            "ttl_minutes": int(payload.get("ttl_minutes") or pack.get("session_ttl_minutes", 60)),
             "manual_confirm": bool(payload.get("manual_confirm")),
         }
         result = run_flow(flow_spec)

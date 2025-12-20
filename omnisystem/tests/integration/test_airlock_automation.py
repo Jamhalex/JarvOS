@@ -48,6 +48,10 @@ class AirlockAutomationIntegrationTest(unittest.TestCase):
         env["OMNISYSTEM_PORT"] = "7813"
         api_server = None
         try:
+            from omnisystem.packages.core.reputation.store import upsert_site
+
+            os.environ["OMNISYSTEM_RUNTIME_DIR"] = runtime_dir
+            upsert_site("127.0.0.1", {"trust_tier": "HIGH"})
             api_server = __import__("subprocess").Popen(
                 ["python3", "-m", "omnisystem.packages.data_core.api.http"],
                 env=env,

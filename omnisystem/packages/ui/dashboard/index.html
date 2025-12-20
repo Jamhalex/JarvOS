@@ -22,6 +22,7 @@
         <button data-tab="data-core">Data Core</button>
         <button data-tab="airlock">Airlock</button>
         <button data-tab="sessions">Sessions</button>
+        <button data-tab="reputation">Reputation</button>
         <button data-tab="core">Core</button>
       </nav>
     </header>
@@ -128,8 +129,35 @@
         </div>
       </section>
 
+      <section id="reputation" class="panel">
+        <h2>Reputation</h2>
+        <div class="split">
+          <div class="card">
+            <h3>Sites</h3>
+            <div id="reputation-list"></div>
+          </div>
+          <div class="card">
+            <h3>Site Detail</h3>
+            <input id="reputation-domain" placeholder="domain" />
+            <input id="reputation-tier" placeholder="trust tier (HIGH/MEDIUM/LOW/UNKNOWN)" />
+            <input id="reputation-notes" placeholder="notes" />
+            <button id="reputation-save">Save</button>
+            <button id="reputation-reset">Reset</button>
+            <pre id="reputation-detail"></pre>
+          </div>
+        </div>
+      </section>
+
       <section id="core" class="panel">
         <h2>Core</h2>
+        <div class="card">
+          <h3>Policy Pack</h3>
+          <div class="filters">
+            <input id="policy-pack-name" placeholder="default/work/finance/health/child_safe" />
+            <button id="policy-pack-set">Set Active</button>
+          </div>
+          <pre id="policy-pack-detail"></pre>
+        </div>
         <div class="split">
           <div class="card">
             <h3>Consents</h3>

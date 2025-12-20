@@ -185,6 +185,37 @@ async function refreshSessions() {
   });
 }
 
+async function refreshPolicyPack() {
+  const data = await api("/policy/active");
+  qs("#policy-pack-detail").textContent = JSON.stringify(data, null, 2);
+}
+
+async function refreshReputation() {
+  const data = await api("/reputation/sites");
+  const sites = data.sites || [];
+  qs("#reputation-list").innerHTML = sites
+    .map(
+      (site) => `
+        <div class="card">
+          <strong>${site.domain}</strong>
+          <p>Trust: ${site.trust_tier}</p>
+          <p>Trackers: ${(site.signals || {}).trackers_detected_count || 0}</p>
+          <button data-reputation-view="${site.domain}">View</button>
+        </div>
+      `
+    )
+    .join("");
+  qsAll("[data-reputation-view]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const detail = await api(`/reputation/sites/${btn.dataset.reputationView}`);
+      qs("#reputation-detail").textContent = JSON.stringify(detail.site, null, 2);
+      qs("#reputation-domain").value = detail.site.domain || "";
+      qs("#reputation-tier").value = detail.site.trust_tier || "UNKNOWN";
+      qs("#reputation-notes").value = detail.site.notes || "";
+    });
+  });
+}
+
 async function refreshAirlock() {
   const data = await api("/airlock/plans");
   const plans = data.plans || [];
@@ -365,6 +396,37 @@ qs("#session-save-prefs").addEventListener("click", async () => {
   });
   qs("#session-prefs-detail").textContent = JSON.stringify(result.preferences, null, 2);
 });
+qs("#policy-pack-set").addEventListener("click", async () => {
+  const name = qs("#policy-pack-name").value.trim();
+  if (!name) return;
+  const result = await api("/policy/active", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ name }),
+  });
+  qs("#policy-pack-detail").textContent = JSON.stringify(result, null, 2);
+});
+qs("#reputation-save").addEventListener("click", async () => {
+  const domain = qs("#reputation-domain").value.trim();
+  if (!domain) return;
+  const trustTier = qs("#reputation-tier").value.trim();
+  const notes = qs("#reputation-notes").value.trim();
+  const result = await api(`/reputation/sites/${domain}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ trust_tier: trustTier, notes }),
+  });
+  qs("#reputation-detail").textContent = JSON.stringify(result.site, null, 2);
+  refreshReputation();
+});
+qs("#reputation-reset").addEventListener("click", async () => {
+  const domain = qs("#reputation-domain").value.trim();
+  if (!domain) return;
+  if (!confirm("Reset site profile?")) return;
+  await api(`/reputation/sites/${domain}`, { method: "DELETE" });
+  qs("#reputation-detail").textContent = "";
+  refreshReputation();
+});
 
 refreshStatus();
 refreshAudit();
@@ -374,3 +436,5 @@ refreshDecisions();
 refreshDsar();
 refreshAirlock();
 refreshSessions();
+refreshPolicyPack();
+refreshReputation();

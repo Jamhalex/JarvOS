@@ -8,10 +8,13 @@ from omnisystem.packages.core.identity.ownership import resolve_owner_claim
 from omnisystem.packages.core.identity.profile import load_profile
 from omnisystem.packages.core.policy.negotiation import negotiate
 from omnisystem.packages.core.policy.preferences import load_preferences
+from omnisystem.packages.core.policy.packs.loader import load_active_pack
+from omnisystem.packages.core.policy.risk_score import score as risk_score
 from omnisystem.packages.core.policy.sensitivity import classify_file
 from omnisystem.packages.agent_smith.interpreters.clauses import extract_clauses
 from omnisystem.packages.agent_smith.interpreters.counter_terms_templates import generate_counter_terms
 from omnisystem.packages.agent_smith.interpreters.negotiation_plans import generate_opt_out_plan
+from omnisystem.packages.core.reputation.store import add_tos_flags, increment_trackers, upsert_site
 from omnisystem.packages.core.kernel.policy import evaluate_event
 from omnisystem.packages.data_core.ingestion.ingest_folder import ingest_folder
 from omnisystem.packages.data_core.store import store_record
@@ -247,10 +250,45 @@ def _handle_negotiation_event(e: AgentSmithEvent) -> Dict[str, Any]:
         }
     )
     prefs = load_preferences()
+    pack = load_active_pack()
+    if pack.get("negotiation_default_decision"):
+        prefs.default_decision = pack.get("negotiation_default_decision")
     negotiation = negotiate(clause_summary, prefs)
     decision = negotiation["decision"]
     reasons = negotiation["reasons"]
     counter_terms = generate_counter_terms(negotiation, prefs)
+
+    domain = str(e.payload.get("domain", ""))
+    if domain:
+        upsert_site(domain, {})
+        if e.event_type == "COOKIE_BANNER_PRESENTED":
+            increment_trackers(
+                domain,
+                count=int(e.payload.get("trackers_detected_count") or 1),
+                third_parties=e.payload.get("third_party_domains") or [],
+            )
+        flags = []
+        for clause in clause_summary.get("clauses") or []:
+            key = clause.get("key")
+            if key == "sale_of_data":
+                flags.append("sell_data")
+            if key == "third_party_sharing":
+                flags.append("share_third_parties")
+            if (clause.get("retention_days") or 0) > 180:
+                flags.append("long_retention")
+        if flags:
+            add_tos_flags(domain, flags)
+
+    site_profile = upsert_site(domain, {}) if domain else {}
+    risk = risk_score(
+        {"event_type": e.event_type, "payload": e.payload, "retention_days": 0},
+        site_profile,
+        pack,
+    )
+    if risk["recommended"] == "REFUSE":
+        decision = "REFUSE"
+    elif risk["recommended"] == "DEGRADE" and decision == "ALLOW":
+        decision = "DEGRADE"
 
     consent_id = None
     if decision != "REFUSE":
@@ -314,6 +352,7 @@ def _handle_negotiation_event(e: AgentSmithEvent) -> Dict[str, Any]:
         "reasons": reasons,
         "counter_terms": counter_terms,
         "negotiation_plan": plan_info,
+        "risk": risk,
         "consent_id": consent_id,
         "owner_claim": owner_claim_dict,
     }
@@ -327,6 +366,7 @@ def _handle_negotiation_event(e: AgentSmithEvent) -> Dict[str, Any]:
             "decision": decision,
             "reasons": reasons,
             "negotiation_plan": plan_info,
+            "risk": {"score": risk["score"], "level": risk["level"], "top_factors": risk["breakdown"][:3]},
         },
         decision=decision,
         confidence=e.confidence,

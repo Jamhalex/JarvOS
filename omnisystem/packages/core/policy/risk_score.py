@@ -56,6 +56,15 @@ def score(event_or_action: Dict[str, Any], site_profile: Dict[str, Any], context
     if _is_high_stakes(event_or_action):
         breakdown.append({"factor": "high_stakes", "points": 30, "reason": "High-stakes action"})
         total += 30
+        if trust == "UNKNOWN":
+            breakdown.append(
+                {
+                    "factor": "unknown_high_stakes",
+                    "points": 40,
+                    "reason": "Unknown site with high-stakes action",
+                }
+            )
+            total += 40
 
     categories = _get_categories(event_or_action)
     sanctuary = {"health", "finance", "biometric", "child"}

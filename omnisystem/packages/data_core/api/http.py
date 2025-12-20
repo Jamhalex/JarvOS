@@ -28,6 +28,7 @@ from omnisystem.packages.core.policy.packs.loader import (
     load_active_pack,
     set_active_pack,
 )
+from omnisystem.packages.core.reputation.store import delete_site, get_site, list_sites, upsert_site
 from omnisystem.packages.jarvos.actions import (
     export_audit_log,
     export_data_core_manifest,
@@ -257,6 +258,16 @@ class DashboardHandler(BaseHTTPRequestHandler):
             pack = load_active_pack()
             return self._json(200, {"pack": pack, "diff": diff_from_default(pack)})
 
+        if parsed.path == "/reputation/sites":
+            return self._json(200, {"sites": list_sites()})
+
+        if parsed.path.startswith("/reputation/sites/"):
+            domain = parsed.path.split("/")[-1]
+            site = get_site(domain)
+            if not site:
+                return self._json(404, {"error": "Not found"})
+            return self._json(200, {"site": site})
+
         if parsed.path == "/airlock/plans":
             return self._json(200, list_action_plans())
 
@@ -466,6 +477,22 @@ class DashboardHandler(BaseHTTPRequestHandler):
             pack = set_active_pack(name)
             return self._json(200, {"pack": pack, "diff": diff_from_default(pack)})
 
+        if parsed.path.startswith("/reputation/sites/"):
+            domain = parsed.path.split("/")[-1]
+            length = int(self.headers.get("Content-Length", "0"))
+            raw = self.rfile.read(length)
+            try:
+                data = json.loads(raw.decode("utf-8")) if raw else {}
+            except json.JSONDecodeError:
+                return self._json(400, {"error": "Invalid JSON"})
+            updates = {}
+            if "trust_tier" in data:
+                updates["trust_tier"] = str(data.get("trust_tier", "UNKNOWN")).upper()
+            if "notes" in data:
+                updates["notes"] = str(data.get("notes", ""))
+            site = upsert_site(domain, updates)
+            return self._json(200, {"site": site})
+
         return self._json(404, {"error": "Not found"})
 
     def do_DELETE(self):
@@ -488,6 +515,10 @@ class DashboardHandler(BaseHTTPRequestHandler):
         if parsed.path.startswith("/sessions/"):
             domain = parsed.path.split("/")[-1]
             revoke_session(domain)
+            return self._json(200, {"ok": True, "domain": domain})
+        if parsed.path.startswith("/reputation/sites/"):
+            domain = parsed.path.split("/")[-1]
+            delete_site(domain)
             return self._json(200, {"ok": True, "domain": domain})
         return self._json(404, {"error": "Not found"})
 

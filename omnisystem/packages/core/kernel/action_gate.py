@@ -1,8 +1,12 @@
 from typing import Dict, List
+from urllib.parse import urlparse
 
 from omnisystem.packages.core.consent_audit import get_consent, is_consent_valid, log_audit
 from omnisystem.packages.core.kernel.policy import SANCTUARY_CATEGORIES
 from omnisystem.packages.core.policy.allowlist import is_allowed
+from omnisystem.packages.core.policy.packs.loader import load_active_pack
+from omnisystem.packages.core.policy.risk_score import score as risk_score
+from omnisystem.packages.core.reputation.store import get_site, upsert_site
 
 
 HIGH_STAKES_ACTIONS = {"DELETE_ALL", "EXPORT_ALL_RAW", "TRANSFER_DATA"}
@@ -15,6 +19,15 @@ def _has_sanctuary_tag(params: Dict) -> List[str]:
     for item in params.get("categories") or []:
         tags.append(str(item).lower())
     return [tag for tag in tags if tag in SANCTUARY_CATEGORIES]
+
+
+def _extract_categories(params: Dict) -> List[str]:
+    tags = []
+    for item in params.get("sensitivity_tags") or []:
+        tags.append(str(item).lower())
+    for item in params.get("categories") or []:
+        tags.append(str(item).lower())
+    return tags
 
 
 def evaluate_action(action_request: Dict, actor_role: str = "jarvos") -> Dict:
@@ -115,6 +128,34 @@ def evaluate_airlock_action(
     confidence = float(plan.get("confidence") or 0.0)
     required_scopes = [str(s).lower() for s in capability.get("required_scopes") or []]
     plan_scopes = [str(s).lower() for s in plan.get("scopes") or []]
+    target = plan.get("target") or {}
+    domain = ""
+    if str(target.get("kind", "")).lower() == "http":
+        url = str(target.get("url", ""))
+        domain = urlparse(url).hostname or ""
+    if str(target.get("kind", "")).lower() == "automation":
+        url = str(target.get("start_url", ""))
+        domain = urlparse(url).hostname or ""
+    site_profile = get_site(domain) if domain else {}
+    if domain and not site_profile:
+        site_profile = upsert_site(domain, {})
+    pack = load_active_pack()
+    risk = risk_score(
+        {"action_type": action_type, "payload": plan.get("payload") or {}},
+        site_profile,
+        pack,
+    )
+
+    allowed_caps = set(pack.get("allowed_capabilities") or [])
+    if allowed_caps and action_type not in allowed_caps:
+        audit_id = log_audit(
+            what=f"AIRLOCK:{phase}:{action_type}",
+            why="Action not allowed by active policy pack",
+            data_used={"allowed_capabilities": list(allowed_caps), "action_type": action_type},
+            decision="REFUSE",
+            confidence=confidence,
+        )
+        return {"decision": "REFUSE", "reason": "Capability blocked by policy pack", "audit_id": audit_id}
 
     if required_scopes and not all(scope in plan_scopes for scope in required_scopes):
         audit_id = log_audit(
@@ -160,11 +201,19 @@ def evaluate_airlock_action(
         return {"decision": "REFUSE", "reason": "Role not allowed", "audit_id": audit_id}
 
     min_confidence = float(capability.get("min_confidence_allow") or 0.0)
+    if risk["level"] == "HIGH":
+        min_confidence = min(1.0, min_confidence + 0.05)
+    elif risk["level"] == "MEDIUM":
+        min_confidence = min(1.0, min_confidence + 0.02)
     if confidence < min_confidence:
         audit_id = log_audit(
             what=f"AIRLOCK:{phase}:{action_type}",
             why="Confidence below minimum",
-            data_used={"confidence": confidence, "minimum": min_confidence},
+            data_used={
+                "confidence": confidence,
+                "minimum": min_confidence,
+                "risk": {"score": risk["score"], "level": risk["level"], "top_factors": risk["breakdown"][:3]},
+            },
             decision="REFUSE",
             confidence=confidence,
         )
@@ -186,7 +235,6 @@ def evaluate_airlock_action(
                 "audit_id": audit_id,
             }
 
-    target = plan.get("target") or {}
     if str(target.get("kind", "")).lower() == "http":
         method = str(target.get("method", ""))
         url = str(target.get("url", ""))
@@ -215,6 +263,28 @@ def evaluate_airlock_action(
                 "audit_id": audit_id,
             }
 
+    blocked = set(pack.get("blocked_categories") or [])
+    categories = set(_extract_categories(plan.get("payload") or {}))
+    if blocked.intersection(categories):
+        audit_id = log_audit(
+            what=f"AIRLOCK:{phase}:{action_type}",
+            why="Blocked category in active policy pack",
+            data_used={"blocked": list(blocked), "categories": list(categories)},
+            decision="REFUSE",
+            confidence=confidence,
+        )
+        return {"decision": "REFUSE", "reason": "Blocked category", "audit_id": audit_id}
+
+    if risk["recommended"] == "REFUSE":
+        audit_id = log_audit(
+            what=f"AIRLOCK:{phase}:{action_type}",
+            why="Risk score recommends refuse",
+            data_used={"risk": {"score": risk["score"], "level": risk["level"], "top_factors": risk["breakdown"][:3]}},
+            decision="REFUSE",
+            confidence=confidence,
+        )
+        return {"decision": "REFUSE", "reason": "Risk refused", "audit_id": audit_id}
+
     if phase == "approve" and not approval_token:
         audit_id = log_audit(
             what=f"AIRLOCK:{phase}:{action_type}",
@@ -224,11 +294,24 @@ def evaluate_airlock_action(
             confidence=confidence,
         )
         return {"decision": "REFUSE", "reason": "Missing approval token", "audit_id": audit_id}
+    if phase == "approve" and risk["level"] == "HIGH" and approval_token != "APPROVE_HIGH":
+        audit_id = log_audit(
+            what=f"AIRLOCK:{phase}:{action_type}",
+            why="High-risk action requires APPROVE_HIGH",
+            data_used={"risk": {"score": risk["score"], "level": risk["level"]}},
+            decision="REFUSE",
+            confidence=confidence,
+        )
+        return {"decision": "REFUSE", "reason": "High-risk approval required", "audit_id": audit_id}
 
     audit_id = log_audit(
         what=f"AIRLOCK:{phase}:{action_type}",
         why="Airlock gate allowed",
-        data_used={"action_type": action_type, "capability_id": capability.get("capability_id")},
+        data_used={
+            "action_type": action_type,
+            "capability_id": capability.get("capability_id"),
+            "risk": {"score": risk["score"], "level": risk["level"], "top_factors": risk["breakdown"][:3]},
+        },
         decision="ALLOW",
         confidence=confidence,
     )

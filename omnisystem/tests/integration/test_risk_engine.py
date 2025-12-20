@@ -1,0 +1,75 @@
+import json
+import os
+import tempfile
+import unittest
+
+from omnisystem.packages.agent_smith.orchestrator import handle_event
+from omnisystem.packages.core.consent_audit import create_consent
+from omnisystem.packages.core.reputation.store import upsert_site
+from omnisystem.packages.core.policy.preferences import PreferenceProfile, save_preferences
+from omnisystem.packages.data_core.api.http import _read_jsonl
+from omnisystem.packages.core.kernel.action_gate import evaluate_airlock_action
+
+
+class RiskEngineIntegrationTest(unittest.TestCase):
+    def test_unknown_high_stakes_refuse(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            os.environ["OMNISYSTEM_RUNTIME_DIR"] = tmpdir
+            allowlist_path = os.path.join(tmpdir, "allowlist.json")
+            with open(allowlist_path, "w", encoding="utf-8") as f:
+                json.dump(
+                    {"domains": ["unknown.test"], "urls": [], "methods": ["POST"]},
+                    f,
+                )
+            plan = {
+                "action_type": "SEND_HTTP",
+                "confidence": 0.95,
+                "scopes": ["external.send.http"],
+                "payload": {},
+                "target": {"kind": "http", "url": "https://unknown.test/submit", "method": "POST"},
+                "plan_id": "plan_x",
+            }
+            consent_id = create_consent("send http", "external.send.http", "1d", "cli")
+            result = evaluate_airlock_action(
+                plan=plan,
+                capability={
+                    "required_scopes": ["external.send.http"],
+                    "allowed_roles": ["agent_smith"],
+                    "min_confidence_allow": 0.9,
+                },
+                consent_id=consent_id,
+                actor_role="agent_smith",
+                approval_token="APPROVE_HIGH",
+                phase="approve",
+            )
+            self.assertEqual(result["decision"], "REFUSE")
+            audit = _read_jsonl(os.path.join(tmpdir, "audit.jsonl"))
+            self.assertTrue(any("risk" in (entry.get("data_used") or {}) for entry in audit))
+        os.environ.pop("OMNISYSTEM_RUNTIME_DIR", None)
+
+    def test_trusted_low_stakes_allow(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            os.environ["OMNISYSTEM_RUNTIME_DIR"] = tmpdir
+            upsert_site("example.com", {"trust_tier": "HIGH"})
+            prefs = PreferenceProfile(default_decision="ALLOW")
+            save_preferences(prefs)
+            event = {
+                "event_id": "evt_risk_1",
+                "event_type": "COOKIE_BANNER_PRESENTED",
+                "timestamp": "2025-12-19T12:30:00Z",
+                "source": "browser",
+                "purpose": "cookie consent",
+                "scope": "cookies",
+                "retention": "365d",
+                "confidence": 0.9,
+                "payload": {"domain": "example.com", "categories": ["necessary"]},
+            }
+            result = handle_event(event)
+            self.assertEqual(result["decision"], "ALLOW")
+            audit = _read_jsonl(os.path.join(tmpdir, "audit.jsonl"))
+            self.assertTrue(any("risk" in (entry.get("data_used") or {}) for entry in audit))
+        os.environ.pop("OMNISYSTEM_RUNTIME_DIR", None)
+
+
+if __name__ == "__main__":
+    unittest.main()
