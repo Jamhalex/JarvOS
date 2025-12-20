@@ -1,6 +1,7 @@
 import json
 import os
 import uuid
+from datetime import datetime, timezone
 from typing import Any, Dict
 
 
@@ -19,18 +20,36 @@ def _ensure_runtime() -> str:
 
 def create_consent(purpose: str, scope: str, retention: str, source: str) -> str:
     consent_id = uuid.uuid4().hex
+    now = datetime.now(timezone.utc).isoformat()
     entry = {
         "consent_id": consent_id,
         "purpose": purpose,
         "scope": scope,
         "retention": retention,
         "source": source,
+        "status": "active",
+        "created_at": now,
     }
     runtime_dir = _ensure_runtime()
     path = os.path.join(runtime_dir, "consent.jsonl")
     with open(path, "a", encoding="utf-8") as f:
         f.write(json.dumps(entry, ensure_ascii=True) + "\n")
     return consent_id
+
+
+def revoke_consent(consent_id: str) -> bool:
+    runtime_dir = _ensure_runtime()
+    path = os.path.join(runtime_dir, "consent.jsonl")
+    if not os.path.exists(path):
+        return False
+    entry = {
+        "consent_id": consent_id,
+        "status": "revoked",
+        "revoked_at": datetime.now(timezone.utc).isoformat(),
+    }
+    with open(path, "a", encoding="utf-8") as f:
+        f.write(json.dumps(entry, ensure_ascii=True) + "\n")
+    return True
 
 
 def get_consent(consent_id: str) -> Dict[str, Any]:

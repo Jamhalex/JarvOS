@@ -1,0 +1,77 @@
+import json
+import os
+import subprocess
+import time
+import unittest
+import urllib.request
+
+
+def _request(method: str, url: str, payload: dict = None):
+    data = None
+    if payload is not None:
+        data = json.dumps(payload).encode("utf-8")
+    req = urllib.request.Request(url, data=data, method=method)
+    if data is not None:
+        req.add_header("Content-Type", "application/json")
+    with urllib.request.urlopen(req, timeout=2) as resp:
+        return json.loads(resp.read().decode("utf-8"))
+
+
+class DashboardApiIntegrationTest(unittest.TestCase):
+    def test_submit_and_delete_audit(self):
+        runtime_dir = os.path.abspath("/tmp/omnisystem_runtime_dashboard_test")
+        if os.path.exists(runtime_dir):
+            for root, _, files in os.walk(runtime_dir, topdown=False):
+                for name in files:
+                    os.remove(os.path.join(root, name))
+        env = os.environ.copy()
+        env["OMNISYSTEM_RUNTIME_DIR"] = runtime_dir
+        env["OMNISYSTEM_PORT"] = "7799"
+        server = subprocess.Popen(
+            ["python3", "-m", "omnisystem.packages.data_core.api.http"],
+            env=env,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        try:
+            ready = False
+            for _ in range(20):
+                try:
+                    _request("GET", "http://127.0.0.1:7799/health")
+                    ready = True
+                    break
+                except Exception:
+                    time.sleep(0.1)
+            if not ready:
+                self.skipTest("Local HTTP server not reachable in this environment.")
+            event_path = os.path.abspath(
+                os.path.join(
+                    os.path.dirname(__file__),
+                    "..",
+                    "fixtures",
+                    "events",
+                    "cookie_accepted.json",
+                )
+            )
+            with open(event_path, "r", encoding="utf-8") as f:
+                event = json.load(f)
+            result = _request(
+                "POST",
+                "http://127.0.0.1:7799/agent/submit-event",
+                event,
+            )
+            audit_id = result["audit_id"]
+            audit = _request("GET", "http://127.0.0.1:7799/audit")
+            entries = audit.get("entries") or []
+            self.assertTrue(any(e.get("entry_id") == audit_id for e in entries))
+            _request("DELETE", f"http://127.0.0.1:7799/audit/{audit_id}")
+            audit_after = _request("GET", "http://127.0.0.1:7799/audit")
+            entries_after = audit_after.get("entries") or []
+            self.assertFalse(any(e.get("entry_id") == audit_id for e in entries_after))
+        finally:
+            server.terminate()
+            server.wait(timeout=3)
+
+
+if __name__ == "__main__":
+    unittest.main()

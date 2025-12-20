@@ -1,0 +1,229 @@
+import json
+import os
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from urllib.parse import parse_qs, urlparse
+
+from omnisystem.packages.agent_smith.orchestrator import handle_event
+from omnisystem.packages.core.consent_audit import revoke_consent
+from omnisystem.packages.core.dsar.store import get_case, list_cases
+
+
+def _runtime_dir() -> str:
+    return os.environ.get(
+        "OMNISYSTEM_RUNTIME_DIR",
+        os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "..", ".runtime")),
+    )
+
+
+def _read_jsonl(path: str) -> list:
+    if not os.path.exists(path):
+        return []
+    entries = []
+    with open(path, "r", encoding="utf-8") as f:
+        for line in f:
+            line = line.strip()
+            if not line:
+                continue
+            try:
+                entries.append(json.loads(line))
+            except json.JSONDecodeError:
+                continue
+    return entries
+
+
+def _write_jsonl(path: str, entries: list) -> None:
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as f:
+        for entry in entries:
+            f.write(json.dumps(entry, ensure_ascii=True) + "\n")
+
+
+def _list_audit() -> list:
+    return _read_jsonl(os.path.join(_runtime_dir(), "audit.jsonl"))
+
+
+def _list_consents() -> list:
+    entries = _read_jsonl(os.path.join(_runtime_dir(), "consent.jsonl"))
+    latest = {}
+    for entry in entries:
+        consent_id = entry.get("consent_id")
+        if not consent_id:
+            continue
+        latest[consent_id] = {**latest.get(consent_id, {}), **entry}
+    return list(latest.values())
+
+
+def _list_items(filters: dict) -> list:
+    items_dir = os.path.join(_runtime_dir(), "data_core", "items")
+    if not os.path.exists(items_dir):
+        return []
+    items = []
+    for name in os.listdir(items_dir):
+        if not name.endswith(".json"):
+            continue
+        path = os.path.join(items_dir, name)
+        try:
+            with open(path, "r", encoding="utf-8") as f:
+                record = json.load(f)
+        except json.JSONDecodeError:
+            continue
+        if filters.get("type") and record.get("event_type") != filters["type"]:
+            continue
+        if filters.get("source") and record.get("source") != filters["source"]:
+            continue
+        items.append(
+            {
+                "record_id": record.get("record_id"),
+                "event_type": record.get("event_type"),
+                "source": record.get("source"),
+                "timestamp": record.get("timestamp"),
+                "provenance": record.get("provenance"),
+                "owner_claim": record.get("owner_claim"),
+            }
+        )
+    return items
+
+
+def _get_item(record_id: str) -> dict:
+    path = os.path.join(_runtime_dir(), "data_core", "items", f"{record_id}.json")
+    if not os.path.exists(path):
+        return {}
+    with open(path, "r", encoding="utf-8") as f:
+        return json.load(f)
+
+
+def _static_root() -> str:
+    return os.path.abspath(
+        os.path.join(os.path.dirname(__file__), "..", "..", "..", "ui", "dashboard")
+    )
+
+
+class DashboardHandler(BaseHTTPRequestHandler):
+    def _json(self, code: int, obj: dict):
+        body = json.dumps(obj, ensure_ascii=True).encode("utf-8")
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _text(self, code: int, body: str, content_type: str = "text/plain"):
+        data = body.encode("utf-8")
+        self.send_response(code)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def _serve_static(self, rel_path: str):
+        root = _static_root()
+        path = os.path.join(root, rel_path)
+        if os.path.isdir(path):
+            path = os.path.join(path, "index.html")
+        if not os.path.exists(path):
+            return self._text(404, "Not found")
+        if path.endswith(".html"):
+            content_type = "text/html"
+        elif path.endswith(".css"):
+            content_type = "text/css"
+        elif path.endswith(".js"):
+            content_type = "application/javascript"
+        else:
+            content_type = "application/octet-stream"
+        with open(path, "r", encoding="utf-8") as f:
+            body = f.read()
+        return self._text(200, body, content_type)
+
+    def do_GET(self):
+        parsed = urlparse(self.path)
+        if parsed.path == "/" or parsed.path.startswith("/ui"):
+            rel = parsed.path.lstrip("/") or "index.html"
+            return self._serve_static(rel)
+
+        if parsed.path == "/health":
+            return self._json(200, {"ok": True})
+
+        if parsed.path == "/audit":
+            return self._json(200, {"entries": _list_audit()})
+
+        if parsed.path == "/consents":
+            return self._json(200, {"consents": _list_consents()})
+
+        if parsed.path == "/data-core/items":
+            qs = parse_qs(parsed.query)
+            filters = {
+                "type": qs.get("type", [None])[0],
+                "source": qs.get("source", [None])[0],
+            }
+            return self._json(200, {"items": _list_items(filters)})
+
+        if parsed.path.startswith("/data-core/items/"):
+            record_id = parsed.path.split("/")[-1]
+            item = _get_item(record_id)
+            if not item:
+                return self._json(404, {"error": "Not found"})
+            return self._json(200, {"item": item})
+
+        if parsed.path == "/dsar/cases":
+            return self._json(200, {"cases": list_cases()})
+
+        if parsed.path.startswith("/dsar/cases/"):
+            case_id = parsed.path.split("/")[-1]
+            case = get_case(case_id)
+            if not case:
+                return self._json(404, {"error": "Not found"})
+            return self._json(200, {"case": case})
+
+        return self._json(404, {"error": "Not found"})
+
+    def do_POST(self):
+        parsed = urlparse(self.path)
+
+        if parsed.path == "/agent/submit-event":
+            length = int(self.headers.get("Content-Length", "0"))
+            raw = self.rfile.read(length)
+            try:
+                data = json.loads(raw.decode("utf-8"))
+            except json.JSONDecodeError:
+                return self._json(400, {"error": "Invalid JSON"})
+            result = handle_event(data)
+            return self._json(200, result)
+
+        if parsed.path.startswith("/consents/") and parsed.path.endswith("/revoke"):
+            consent_id = parsed.path.split("/")[-2]
+            ok = revoke_consent(consent_id)
+            if not ok:
+                return self._json(404, {"error": "Consent not found"})
+            return self._json(200, {"ok": True, "consent_id": consent_id})
+
+        return self._json(404, {"error": "Not found"})
+
+    def do_DELETE(self):
+        parsed = urlparse(self.path)
+        if parsed.path.startswith("/audit/"):
+            entry_id = parsed.path.split("/")[-1]
+            entries = _list_audit()
+            target = None
+            for entry in entries:
+                if entry.get("entry_id") == entry_id:
+                    target = entry
+                    break
+            if not target:
+                return self._json(404, {"error": "Not found"})
+            if not target.get("deletable", False):
+                return self._json(403, {"error": "Not deletable"})
+            entries = [e for e in entries if e.get("entry_id") != entry_id]
+            _write_jsonl(os.path.join(_runtime_dir(), "audit.jsonl"), entries)
+            return self._json(200, {"ok": True, "entry_id": entry_id})
+        return self._json(404, {"error": "Not found"})
+
+
+def main():
+    host = "127.0.0.1"
+    port = int(os.environ.get("OMNISYSTEM_PORT", "7788"))
+    print(f"Omnisystem dashboard API listening on http://{host}:{port}")
+    HTTPServer((host, port), DashboardHandler).serve_forever()
+
+
+if __name__ == "__main__":
+    main()
