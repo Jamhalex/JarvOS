@@ -1,7 +1,8 @@
 # Omnisystem
 
-Omnisystem = JarvOS + Agent Smith + Data Core. JarvOS (the interface/execution layer)
-is inactive until Agent Smith + Data Core work is complete.
+Omnisystem = JarvOS + Agent Smith + Data Core. JarvOS is the interface/execution
+layer, Agent Smith is the agent (collector/representative), and Data Core is the
+vault/registry. JarvOS is inactive until Agent Smith + Data Core work is complete.
 
 Omnisystem is a local-first, voice-first continuity operating system that protects
 a user's health, attention, agency, and execution across devices. It is built
@@ -153,7 +154,7 @@ python3 -m unittest discover -s omnisystem/packages/core/tests
 - `omnisystem/packages/core/tests/`: unit and integration tests
 - `omnisystem/docs/`: architecture, flows, MVP, and testing
 - `omnisystem/packages/core/protocols/`: event and protocol notes
-- `omnisystem/packages/agent_smith/`: Agent Smith (collector/representative)
+- `omnisystem/packages/agent_smith/`: Agent Smith (agent collector/representative)
 - `omnisystem/packages/data_core/`: Data Core (vault/registry)
 - `omnisystem/packages/jarvos/`: JarvOS interface placeholder (inactive)
 - `omnisystem/packages/ui/`: UI surfaces (MVP included)
