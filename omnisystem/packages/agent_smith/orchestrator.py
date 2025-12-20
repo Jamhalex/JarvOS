@@ -8,9 +8,11 @@ from omnisystem.packages.core.identity.ownership import resolve_owner_claim
 from omnisystem.packages.core.identity.profile import load_profile
 from omnisystem.packages.core.policy.negotiation import negotiate
 from omnisystem.packages.core.policy.preferences import load_preferences
+from omnisystem.packages.core.policy.sensitivity import classify_file
 from omnisystem.packages.agent_smith.interpreters.clauses import extract_clauses
 from omnisystem.packages.agent_smith.interpreters.counter_terms_templates import generate_counter_terms
 from omnisystem.packages.core.kernel.policy import evaluate_event
+from omnisystem.packages.data_core.ingestion.ingest_folder import ingest_folder
 from omnisystem.packages.data_core.store import store_record
 
 
@@ -98,6 +100,8 @@ def handle_event(event: Any) -> Dict[str, Any]:
 
     if e.event_type in ("TOS_PRESENTED", "PRIVACY_PRESENTED", "COOKIE_BANNER_PRESENTED"):
         return _handle_negotiation_event(e)
+    if e.event_type == "INGEST_FOLDER":
+        return _handle_ingest_folder(e)
 
     consent_id = create_consent(e.purpose, e.scope, e.retention, e.source)
     consent_record = get_consent(consent_id)
@@ -316,4 +320,95 @@ def _handle_negotiation_event(e: AgentSmithEvent) -> Dict[str, Any]:
         "stored_id": stored_id,
         "message": f"Event {e.event_type} recorded with decision {decision}.",
         "counter_terms": counter_terms,
+    }
+
+
+def _summarize_folder(files: list) -> Dict[str, Any]:
+    counts = {}
+    for item in files:
+        ftype = item.get("file_type", "unknown")
+        counts[ftype] = counts.get(ftype, 0) + 1
+    return {"file_type_counts": counts, "file_count": len(files)}
+
+
+def _handle_ingest_folder(e: AgentSmithEvent) -> Dict[str, Any]:
+    folder_path = str(e.payload.get("path", ""))
+    inventory = ingest_folder(folder_path, include_hashes=False)
+    tags = set()
+    for entry in inventory["files"]:
+        classification = classify_file(entry["relative_path"], entry)
+        entry["sensitivity_tags"] = classification["tags"]
+        tags.update(classification["tags"])
+
+    consent_id = create_consent(e.purpose, e.scope, e.retention, e.source)
+    consent_record = get_consent(consent_id)
+    consent_scope = consent_record.get("scope", "")
+    actor_role = str(e.payload.get("actor_role", "agent"))
+    policy = evaluate_event(
+        {
+            "event_id": e.event_id,
+            "event_type": e.event_type,
+            "confidence": e.confidence,
+            "payload": {
+                "path": folder_path,
+                "sensitivity_tags": sorted(tags),
+            },
+        },
+        consent_id,
+        actor_role,
+        consent_scope,
+    )
+    decision = policy["decision"]
+
+    record = {
+        "record_id": "",
+        "owner_claim": "miami",
+        "event_id": e.event_id,
+        "event_type": e.event_type,
+        "timestamp": e.timestamp,
+        "source": e.source,
+        "purpose": e.purpose,
+        "scope": e.scope,
+        "retention": e.retention,
+        "confidence": e.confidence,
+        "payload": {"path": folder_path},
+        "inventory": inventory,
+        "sensitivity_tags": sorted(tags),
+        "consent_id": consent_id,
+        "decision": decision,
+    }
+
+    data_used = {
+        "path": folder_path,
+        "file_count": inventory["summary"]["file_count"],
+        "policy_reason": policy["reason"],
+    }
+
+    audit_id = log_audit(
+        what=f"{e.event_type}:{e.event_id}",
+        why=policy["reason"],
+        data_used=data_used,
+        decision=decision,
+        confidence=policy["confidence_used"],
+    )
+    record["audit_id"] = audit_id
+
+    stored_id = None
+    if decision == "ALLOW":
+        stored_id = store_record(record)
+    elif decision == "DEGRADE":
+        record["inventory"] = {
+            "summary": inventory["summary"],
+            "aggregate": _summarize_folder(inventory["files"]),
+        }
+        record["payload"]["path"] = "<redacted>"
+        stored_id = store_record(record)
+
+    return {
+        "status": "ok",
+        "decision": decision,
+        "consent_id": consent_id,
+        "audit_id": audit_id,
+        "stored_id": stored_id,
+        "message": f"Event {e.event_type} recorded with decision {decision}.",
     }
