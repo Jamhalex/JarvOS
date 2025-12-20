@@ -165,6 +165,7 @@ async function refreshAirlock() {
         <div class="card">
           <strong>${plan.action_type}</strong>
           <p>${plan.plan_id}</p>
+          <p>${plan.target && plan.target.kind === "http" ? `${plan.target.method || "POST"} ${plan.target.url || ""}` : ""}</p>
           <p>Status: ${plan.status}</p>
           <div class="actions">
             <button data-airlock-view="${plan.plan_id}">View</button>
@@ -181,7 +182,7 @@ async function refreshAirlock() {
   qsAll("[data-airlock-view]").forEach((btn) => {
     btn.addEventListener("click", async () => {
       const detail = await api(`/airlock/plan/${btn.dataset.airlockView}`);
-      qs("#airlock-detail").textContent = JSON.stringify(detail.plan, null, 2);
+      qs("#airlock-detail").textContent = JSON.stringify(detail, null, 2);
     });
   });
 

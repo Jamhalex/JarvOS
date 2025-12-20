@@ -13,8 +13,10 @@ from omnisystem.packages.core.airlock.engine import (
     preview_action_plan,
 )
 from omnisystem.packages.core.airlock.store import get_plan
+from omnisystem.packages.core.connectors.http import redact_body, redact_headers
 from omnisystem.packages.core.consent_audit import revoke_consent
 from omnisystem.packages.core.dsar.store import get_case, list_cases
+from omnisystem.packages.core.policy.allowlist import is_allowed
 from omnisystem.packages.jarvos.actions import (
     export_audit_log,
     export_data_core_manifest,
@@ -243,7 +245,24 @@ class DashboardHandler(BaseHTTPRequestHandler):
             plan = get_plan(plan_id)
             if not plan:
                 return self._json(404, {"error": "Not found"})
-            return self._json(200, {"plan": plan})
+            preview = {}
+            target = plan.get("target") or {}
+            if str(target.get("kind", "")).lower() == "http":
+                method = str(target.get("method", "POST"))
+                url = str(target.get("url", ""))
+                payload = plan.get("payload") or {}
+                headers = payload.get("headers") or {}
+                body = payload.get("body")
+                preview = {
+                    "allowlisted": is_allowed(method, url),
+                    "request": {
+                        "method": method,
+                        "url": url,
+                        "headers": redact_headers(headers),
+                        "body": redact_body(body),
+                    },
+                }
+            return self._json(200, {"plan": plan, "preview": preview})
 
         return self._json(404, {"error": "Not found"})
 

@@ -11,6 +11,7 @@ from omnisystem.packages.core.policy.preferences import load_preferences
 from omnisystem.packages.core.policy.sensitivity import classify_file
 from omnisystem.packages.agent_smith.interpreters.clauses import extract_clauses
 from omnisystem.packages.agent_smith.interpreters.counter_terms_templates import generate_counter_terms
+from omnisystem.packages.agent_smith.interpreters.negotiation_plans import generate_opt_out_plan
 from omnisystem.packages.core.kernel.policy import evaluate_event
 from omnisystem.packages.data_core.ingestion.ingest_folder import ingest_folder
 from omnisystem.packages.data_core.store import store_record
@@ -255,6 +256,25 @@ def _handle_negotiation_event(e: AgentSmithEvent) -> Dict[str, Any]:
     if decision != "REFUSE":
         consent_id = create_consent(e.purpose, e.scope, e.retention, e.source)
 
+    plan_info = None
+    if decision in ("DEGRADE", "REFUSE"):
+        clauses = clause_summary.get("clauses") or []
+        categories = {str(c.get("category")) for c in clauses}
+        plan_type = None
+        if any(c.get("key") == "sale_of_data" or c.get("category") == "sale" for c in clauses):
+            plan_type = "do_not_sell"
+        elif "marketing" in categories or "tracking" in categories:
+            plan_type = "opt_out_ads"
+        elif any((c.get("retention_days") or 0) > prefs.max_retention_days for c in clauses):
+            plan_type = "limit_retention"
+        if plan_type:
+            plan_info = generate_opt_out_plan(
+                domain=str(e.payload.get("domain", "")),
+                plan_type=plan_type,
+                confidence=e.confidence,
+                consent_id=consent_id,
+            )
+
     profile = load_profile()
     owner_claim = resolve_owner_claim(
         {
@@ -293,6 +313,7 @@ def _handle_negotiation_event(e: AgentSmithEvent) -> Dict[str, Any]:
         "decision": decision,
         "reasons": reasons,
         "counter_terms": counter_terms,
+        "negotiation_plan": plan_info,
         "consent_id": consent_id,
         "owner_claim": owner_claim_dict,
     }
@@ -305,6 +326,7 @@ def _handle_negotiation_event(e: AgentSmithEvent) -> Dict[str, Any]:
             "doc_type": clause_summary.get("doc_type"),
             "decision": decision,
             "reasons": reasons,
+            "negotiation_plan": plan_info,
         },
         decision=decision,
         confidence=e.confidence,

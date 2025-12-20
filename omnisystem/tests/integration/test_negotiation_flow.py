@@ -31,6 +31,13 @@ class NegotiationFlowIntegrationTest(unittest.TestCase):
             self.assertIn(result["decision"], ("DEGRADE", "REFUSE"))
             self.assertIsNotNone(result["audit_id"])
             self.assertIsNotNone(result["stored_id"])
+            record_path = os.path.join(
+                tmpdir, "data_core", "items", f"{result['stored_id']}.json"
+            )
+            with open(record_path, "r", encoding="utf-8") as f:
+                record = json.load(f)
+            plan_info = record.get("negotiation_plan") or {}
+            self.assertTrue(plan_info.get("plan_id") or plan_info.get("template"))
         os.environ.pop("OMNISYSTEM_RUNTIME_DIR", None)
 
     def test_tos_sell_refuse(self):
