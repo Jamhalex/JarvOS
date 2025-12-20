@@ -17,6 +17,7 @@ from omnisystem.packages.core.airlock.store import (
 )
 from omnisystem.packages.core.consent_audit import log_audit
 from omnisystem.packages.core.connectors.email import send_email
+from omnisystem.packages.core.connectors.http import redact_body, redact_headers, send_http
 from omnisystem.packages.core.kernel.action_gate import evaluate_airlock_action
 from omnisystem.packages.data_core.store import store_record
 
@@ -188,6 +189,34 @@ def execute_action_plan(plan_id: str, actor_role: str = "user") -> Dict[str, Any
             body_text=str(payload.get("body_text", "")),
             attachments=payload.get("attachments") or [],
         )
+        artifact_payload = {
+            "kind": "email",
+            "target": target,
+            "payload": {"body_text": payload.get("body_text", ""), "attachments": payload.get("attachments") or []},
+            "result": result,
+        }
+    elif capability.get("action_type") == "SEND_HTTP":
+        target = plan.get("target") or {}
+        payload = plan.get("payload") or {}
+        method = str(target.get("method", "POST") or "POST")
+        url = str(target.get("url", ""))
+        headers = payload.get("headers") or {}
+        body = payload.get("body")
+        result = send_http(method=method, url=url, headers=headers, body=body, timeout=10)
+        artifact_payload = {
+            "kind": "http",
+            "request": {
+                "method": method,
+                "url": url,
+                "headers": redact_headers(headers),
+                "body": redact_body(body),
+            },
+            "response": {
+                "status": result.get("status"),
+                "headers": redact_headers(result.get("headers") or {}),
+                "body": redact_body(result.get("body")),
+            },
+        }
     else:
         audit_id = log_audit(
             what="AIRLOCK_EXECUTE",
@@ -205,7 +234,7 @@ def execute_action_plan(plan_id: str, actor_role: str = "user") -> Dict[str, Any
     record = {
         "record_id": "",
         "event_id": f"airlock_{plan_id}",
-        "event_type": "AIRLOCK_SEND_EMAIL",
+        "event_type": f"AIRLOCK_{plan.get('action_type', '')}",
         "timestamp": updated.get("execution", {}).get("executed_at", ""),
         "source": plan.get("created_by", ""),
         "purpose": plan.get("purpose", ""),
@@ -214,9 +243,8 @@ def execute_action_plan(plan_id: str, actor_role: str = "user") -> Dict[str, Any
         "confidence": float(plan.get("confidence") or 0.0),
         "payload": {
             "plan_id": plan_id,
-            "target": plan.get("target"),
-            "result": result,
             "capability_id": plan.get("capability_id"),
+            "artifact": artifact_payload,
         },
         "consent_id": plan.get("linked", {}).get("consent_id", ""),
         "audit_id": gate["audit_id"],

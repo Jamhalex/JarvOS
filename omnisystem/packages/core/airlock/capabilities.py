@@ -12,6 +12,17 @@ CAPABILITIES = {
         "sanctuary_required": True,
         "connector": "filesystem_outbox",
     }
+    ,
+    "http.allowlist": {
+        "capability_id": "http.allowlist",
+        "action_type": "SEND_HTTP",
+        "risk_level": "HIGH",
+        "required_scopes": ["external.send.http"],
+        "allowed_roles": ["jarvos", "agent_smith"],
+        "min_confidence_allow": 0.9,
+        "sanctuary_required": True,
+        "connector": "http",
+    },
 }
 
 

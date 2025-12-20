@@ -2,6 +2,7 @@ from typing import Dict, List
 
 from omnisystem.packages.core.consent_audit import get_consent, is_consent_valid, log_audit
 from omnisystem.packages.core.kernel.policy import SANCTUARY_CATEGORIES
+from omnisystem.packages.core.policy.allowlist import is_allowed
 
 
 HIGH_STAKES_ACTIONS = {"DELETE_ALL", "EXPORT_ALL_RAW", "TRANSFER_DATA"}
@@ -184,6 +185,20 @@ def evaluate_airlock_action(
                 "reason": "Sanctuary tag requires explicit consent scope",
                 "audit_id": audit_id,
             }
+
+    target = plan.get("target") or {}
+    if str(target.get("kind", "")).lower() == "http":
+        method = str(target.get("method", ""))
+        url = str(target.get("url", ""))
+        if not is_allowed(method, url):
+            audit_id = log_audit(
+                what=f"AIRLOCK:{phase}:{action_type}",
+                why="HTTP target not allowlisted",
+                data_used={"method": method, "url": url},
+                decision="REFUSE",
+                confidence=confidence,
+            )
+            return {"decision": "REFUSE", "reason": "HTTP target not allowlisted", "audit_id": audit_id}
 
     if phase == "approve" and not approval_token:
         audit_id = log_audit(
