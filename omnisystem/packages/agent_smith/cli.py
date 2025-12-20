@@ -14,6 +14,11 @@ from omnisystem.packages.core.dsar.workflow import (
     set_case_status,
 )
 from omnisystem.packages.core.identity.profile import IdentityProfile, load_profile, save_profile
+from omnisystem.packages.core.policy.preferences import (
+    PreferenceProfile,
+    load_preferences,
+    save_preferences,
+)
 
 
 def _load_event(path: str) -> dict:
@@ -79,6 +84,18 @@ def main() -> int:
     dsar_ingest = dsar_sub.add_parser("ingest-export", help="Ingest DSAR export zip")
     dsar_ingest.add_argument("case_id")
     dsar_ingest.add_argument("--path", required=True)
+
+    prefs = sub.add_parser("prefs", help="Preference profile commands")
+    prefs_sub = prefs.add_subparsers(dest="prefs_cmd", required=True)
+    prefs_set = prefs_sub.add_parser("set", help="Set preference profile")
+    prefs_set.add_argument("--allow", action="append", default=[])
+    prefs_set.add_argument("--block", action="append", default=[])
+    prefs_set.add_argument("--max-retention", type=int)
+    prefs_set.add_argument("--allow-sale", action="store_true")
+    prefs_set.add_argument("--allow-sensitive", action="store_true")
+    prefs_set.add_argument("--require-opt-in", action="append", default=[])
+    prefs_set.add_argument("--default-decision")
+    prefs_sub.add_parser("show", help="Show preference profile")
 
     args = parser.parse_args()
 
@@ -180,6 +197,31 @@ def main() -> int:
         if args.dsar_cmd == "ingest-export":
             result = ingest_export(args.case_id, args.path, profile)
             print(json.dumps(result, ensure_ascii=True))
+            return 0
+
+    if args.cmd == "prefs":
+        if args.prefs_cmd == "set":
+            profile = load_preferences()
+            if args.allow:
+                profile.allow_categories = args.allow
+            if args.block:
+                profile.block_categories = args.block
+            if args.max_retention is not None:
+                profile.max_retention_days = args.max_retention
+            if args.allow_sale:
+                profile.allow_sale_of_data = True
+            if args.allow_sensitive:
+                profile.allow_sensitive_processing = True
+            if args.require_opt_in:
+                profile.require_opt_in_for = args.require_opt_in
+            if args.default_decision:
+                profile.default_decision = args.default_decision
+            save_preferences(profile)
+            print("ok=prefs_updated")
+            return 0
+        if args.prefs_cmd == "show":
+            profile = load_preferences()
+            print(json.dumps(profile.__dict__, ensure_ascii=True, indent=2))
             return 0
 
     return 1
