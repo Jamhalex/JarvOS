@@ -1,6 +1,9 @@
 # Omnisystem
 
-Omnisystem is built on three pillars:
-- JarvOS (interface/execution layer)
-- Agent Smith (collector/representative)
-- Data Core (data vault/registry)
+Omnisystem = JarvOS + Agent Smith + Data Core.
+
+JarvOS is inactive until Agent Smith + Data Core are functional.
+
+Agent Smith = data receptors + consent/audit capture bridge.
+
+Data Core = personal vault/registry + ingestion + index.
