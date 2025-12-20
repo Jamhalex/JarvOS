@@ -93,6 +93,16 @@ CAPABILITIES = {
         "sanctuary_required": False,
         "connector": "immune",
     },
+    "mode.set": {
+        "capability_id": "mode.set",
+        "action_type": "SET_MODE",
+        "risk_level": "MEDIUM",
+        "required_scopes": ["system.mode.set"],
+        "allowed_roles": ["user"],
+        "min_confidence_allow": 0.8,
+        "sanctuary_required": False,
+        "connector": "system",
+    },
 }
 
 

@@ -30,6 +30,8 @@ from omnisystem.packages.core.policy.packs.loader import (
 )
 from omnisystem.packages.core.reputation.store import delete_site, get_site, list_sites, upsert_site
 from omnisystem.packages.data_core.store import store_record
+from omnisystem.packages.core.modes.state import get_mode, set_mode
+from omnisystem.packages.core.kernel.action_gate import evaluate_action
 from omnisystem.packages.core.policy.recommendations import generate_recommendations
 from omnisystem.packages.data_core.derived.store import list_features
 from omnisystem.packages.jarvos.twin.builder import build_twin
@@ -372,6 +374,9 @@ class DashboardHandler(BaseHTTPRequestHandler):
             )
             return self._json(200, {"recommendations": recs, "audit_id": audit_id})
 
+        if parsed.path == "/mode":
+            return self._json(200, {"mode": get_mode()})
+
         if parsed.path == "/immune/interventions":
             qs = parse_qs(parsed.query)
             subject_id = qs.get("subject_id", [""])[0]
@@ -629,6 +634,30 @@ class DashboardHandler(BaseHTTPRequestHandler):
             )
             report["audit_id"] = audit_id
             return self._json(200, report)
+
+        if parsed.path == "/mode":
+            length = int(self.headers.get("Content-Length", "0"))
+            raw = self.rfile.read(length)
+            try:
+                data = json.loads(raw.decode("utf-8")) if raw else {}
+            except json.JSONDecodeError:
+                return self._json(400, {"error": "Invalid JSON"})
+            mode = str(data.get("mode") or "")
+            consent_id = str(data.get("consent_id") or "")
+            action = {
+                "action_type": "SET_MODE",
+                "params": {"mode": mode},
+                "purpose": "set operating mode",
+                "scope": "system.mode.set",
+                "retention": "1d",
+                "confidence": float(data.get("confidence") or 1.0),
+                "consent_id": consent_id,
+            }
+            gate = evaluate_action(action_request=action, actor_role="user")
+            if gate["decision"] != "ALLOW":
+                return self._json(403, {"error": gate["reason"], "audit_id": gate["audit_id"]})
+            set_mode(mode, actor="user")
+            return self._json(200, {"ok": True, "mode": mode})
 
         if parsed.path == "/immune/evaluate":
             length = int(self.headers.get("Content-Length", "0"))

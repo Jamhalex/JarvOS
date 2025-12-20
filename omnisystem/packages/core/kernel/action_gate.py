@@ -59,6 +59,16 @@ def evaluate_action(action_request: Dict, actor_role: str = "jarvos") -> Dict:
         )
         return {"decision": "REFUSE", "reason": "Consent scope mismatch", "audit_id": audit_id}
 
+    if action_type == "SET_MODE" and actor_role != "user":
+        audit_id = log_audit(
+            what=f"ACTION:{action_type}",
+            why="Only user can set mode",
+            data_used={"actor_role": actor_role},
+            decision="REFUSE",
+            confidence=confidence,
+        )
+        return {"decision": "REFUSE", "reason": "Role not allowed", "audit_id": audit_id}
+
     sanctuary_tags = _has_sanctuary_tag(params)
     if sanctuary_tags:
         if not all(tag in consent_scope.lower() for tag in sanctuary_tags):
