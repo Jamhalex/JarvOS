@@ -29,6 +29,34 @@ def _inventory_zip(path: str) -> Dict[str, Any]:
     return {"files": files, "summary": summary}
 
 
+def _inventory_folder(path: str) -> Dict[str, Any]:
+    files: List[Dict[str, Any]] = []
+    total_bytes = 0
+    for root, _, filenames in os.walk(path):
+        for name in filenames:
+            file_path = os.path.join(root, name)
+            rel_path = os.path.relpath(file_path, path)
+            size = os.path.getsize(file_path)
+            ext = os.path.splitext(name)[1].lstrip(".").lower()
+            files.append({"name": rel_path, "size": size, "type": ext})
+            total_bytes += size
+    summary = {"file_count": len(files), "total_bytes": total_bytes}
+    return {"files": files, "summary": summary}
+
+
+def _detect_takeout_sources(path: str) -> List[str]:
+    known = ["Google Photos", "YouTube", "Chrome", "Gmail"]
+    root = path
+    takeout_dir = os.path.join(path, "Takeout")
+    if os.path.isdir(takeout_dir):
+        root = takeout_dir
+    detected = []
+    for name in known:
+        if os.path.isdir(os.path.join(root, name)):
+            detected.append(name)
+    return detected
+
+
 def handle_event(event: Any) -> Dict[str, Any]:
     if isinstance(event, AgentSmithEvent):
         e = event
@@ -64,6 +92,19 @@ def handle_event(event: Any) -> Dict[str, Any]:
         data_used = {
             "event_type": e.event_type,
             "zip_path": zip_path,
+            "file_count": inventory["summary"]["file_count"],
+        }
+    elif e.event_type == "IMPORT_TAKEOUT_FOLDER":
+        folder_path = str(e.payload.get("path", ""))
+        inventory = _inventory_folder(folder_path)
+        detected = _detect_takeout_sources(folder_path)
+        record["folder_path"] = folder_path
+        record["detected_sources"] = detected
+        record["files"] = inventory["files"]
+        record["summary"] = inventory["summary"]
+        data_used = {
+            "event_type": e.event_type,
+            "folder_path": folder_path,
             "file_count": inventory["summary"]["file_count"],
         }
 

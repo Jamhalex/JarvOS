@@ -1,0 +1,13 @@
+{
+  "event_id": "evt_0002",
+  "event_type": "IMPORT_TAKEOUT_FOLDER",
+  "timestamp": "2025-12-19T12:05:00Z",
+  "source": "cli",
+  "purpose": "import takeout folder",
+  "scope": "personal",
+  "retention": "90d",
+  "confidence": 0.66,
+  "payload": {
+    "path": "omnisystem/tests/fixtures/takeout"
+  }
+}
