@@ -1,0 +1,40 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "DSARCase",
+  "type": "object",
+  "properties": {
+    "case_id": { "type": "string" },
+    "subject_id": { "type": "string" },
+    "controller": { "type": "string" },
+    "request_type": { "type": "string" },
+    "status": { "type": "string" },
+    "created_at": { "type": "string" },
+    "updated_at": { "type": "string" },
+    "deadlines": { "type": "object" },
+    "owner_claim_summary": { "type": "object" },
+    "artifacts": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "kind": { "type": "string" },
+          "path_or_ref": { "type": "string" },
+          "created_at": { "type": "string" }
+        },
+        "required": ["kind", "path_or_ref", "created_at"]
+      }
+    },
+    "notes": { "type": "string" }
+  },
+  "required": [
+    "case_id",
+    "subject_id",
+    "controller",
+    "request_type",
+    "status",
+    "created_at",
+    "updated_at",
+    "owner_claim_summary",
+    "artifacts"
+  ]
+}
