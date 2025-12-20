@@ -1,0 +1,14 @@
+{
+  "event_id": "evt_owner_1",
+  "event_type": "COOKIE_ACCEPTED",
+  "timestamp": "2025-12-19T12:20:00Z",
+  "source": "browser",
+  "purpose": "capture consent receipt",
+  "scope": "cookies",
+  "retention": "365d",
+  "confidence": 0.9,
+  "payload": {
+    "domain": "example.com",
+    "categories": ["necessary"]
+  }
+}

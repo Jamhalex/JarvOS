@@ -5,6 +5,7 @@ import uuid
 from datetime import datetime, timezone
 
 from omnisystem.packages.agent_smith.orchestrator import handle_event
+from omnisystem.packages.core.identity.profile import IdentityProfile, load_profile, save_profile
 
 
 def _load_event(path: str) -> dict:
@@ -34,6 +35,15 @@ def main() -> int:
     submit_cookie.add_argument("--retention", required=True)
     submit_cookie.add_argument("--confidence", type=float, required=True)
     submit_cookie.add_argument("--source", default="browser")
+
+    set_profile = sub.add_parser("set-profile", help="Set identity profile fields")
+    set_profile.add_argument("--email", action="append", default=[])
+    set_profile.add_argument("--domain", action="append", default=[])
+    set_profile.add_argument("--phone", action="append", default=[])
+    set_profile.add_argument("--name", action="append", default=[])
+    set_profile.add_argument("--device", action="append", default=[])
+
+    sub.add_parser("show-profile", help="Show identity profile")
 
     args = parser.parse_args()
 
@@ -86,6 +96,22 @@ def main() -> int:
         print(f"audit_id={result['audit_id']}")
         print(f"stored_id={result['stored_id']}")
         print(f"message={result['message']}")
+        return 0
+
+    if args.cmd == "set-profile":
+        profile = load_profile()
+        profile.emails.extend(args.email)
+        profile.domains.extend(args.domain)
+        profile.phones.extend(args.phone)
+        profile.names.extend(args.name)
+        profile.devices.extend(args.device)
+        save_profile(profile)
+        print("ok=profile_updated")
+        return 0
+
+    if args.cmd == "show-profile":
+        profile = load_profile()
+        print(json.dumps(profile.__dict__, ensure_ascii=True, indent=2))
         return 0
 
     return 1

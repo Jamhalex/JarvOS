@@ -4,6 +4,8 @@ from typing import Any, Dict, List
 
 from omnisystem.packages.agent_smith.shared.event import AgentSmithEvent, event_from_dict
 from omnisystem.packages.core.consent_audit import create_consent, get_consent, is_consent_valid, log_audit
+from omnisystem.packages.core.identity.ownership import resolve_owner_claim
+from omnisystem.packages.core.identity.profile import load_profile
 from omnisystem.packages.core.kernel.policy import evaluate_event
 from omnisystem.packages.data_core.store import store_record
 
@@ -70,6 +72,20 @@ def _minimize_record(record: Dict[str, Any]) -> Dict[str, Any]:
     return minimized
 
 
+def _summarize_claim(claim: Dict[str, Any]) -> Dict[str, Any]:
+    evidence = []
+    for item in claim.get("evidence") or []:
+        value = item.get("value", "")
+        if item.get("kind") == "email":
+            value = "<redacted>"
+        evidence.append({"kind": item.get("kind"), "value": value})
+    return {
+        "claim_type": claim.get("claim_type"),
+        "confidence": claim.get("confidence"),
+        "evidence": evidence,
+    }
+
+
 def handle_event(event: Any) -> Dict[str, Any]:
     if isinstance(event, AgentSmithEvent):
         e = event
@@ -108,6 +124,30 @@ def handle_event(event: Any) -> Dict[str, Any]:
         "consent_id": consent_id,
         "decision": decision,
     }
+
+    profile = load_profile()
+    owner_claim = resolve_owner_claim(
+        {
+            "event_id": e.event_id,
+            "event_type": e.event_type,
+            "source": e.source,
+            "payload": e.payload,
+        },
+        record,
+        profile,
+    )
+    owner_claim_dict = {
+        "subject_id": owner_claim.subject_id,
+        "claim_type": owner_claim.claim_type,
+        "evidence": [
+            {"kind": item.kind, "value": item.value, "weight": item.weight}
+            for item in owner_claim.evidence
+        ],
+        "confidence": owner_claim.confidence,
+        "created_at": owner_claim.created_at,
+        "notes": owner_claim.notes,
+    }
+    record["owner_claim"] = owner_claim_dict
 
     what = f"{e.event_type}:{e.event_id}"
     why = e.purpose
@@ -152,6 +192,7 @@ def handle_event(event: Any) -> Dict[str, Any]:
 
     policy_reason = policy["reason"]
     data_used["policy_reason"] = policy_reason
+    data_used["owner_claim"] = _summarize_claim(owner_claim_dict)
 
     if not is_consent_valid(consent_id):
         decision = "REFUSE"
