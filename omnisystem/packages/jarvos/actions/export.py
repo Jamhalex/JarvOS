@@ -8,6 +8,7 @@ from omnisystem.packages.jarvos.contracts import ActionRequest, ActionResult
 from omnisystem.packages.agent_smith.interpreters.dsar_templates import generate_dsar_template
 from omnisystem.packages.core.dsar.store import get_case
 from omnisystem.packages.core.identity.profile import load_profile
+from omnisystem.packages.data_core.memory_log.store import append_memory_entry
 
 
 def _api_base() -> str:
@@ -46,6 +47,17 @@ def export_audit_log(action: ActionRequest, out_path: str) -> ActionResult:
     audit = _fetch("/audit")
     with open(out_path, "w", encoding="utf-8") as f:
         json.dump(audit, f, ensure_ascii=True, indent=2)
+    append_memory_entry(
+        {
+            "source": "jarvos",
+            "type": "EXPORT_AUDIT_LOG",
+            "summary": f"Exported audit log to {out_path}",
+            "references": [],
+            "confidence": action.confidence,
+            "tags": ["export"],
+            "raw_ref": {"out_path": out_path},
+        }
+    )
     return result
 
 
@@ -56,6 +68,17 @@ def export_data_core_manifest(action: ActionRequest, out_path: str) -> ActionRes
     items = _fetch("/data-core/items")
     with open(out_path, "w", encoding="utf-8") as f:
         json.dump(items, f, ensure_ascii=True, indent=2)
+    append_memory_entry(
+        {
+            "source": "jarvos",
+            "type": "EXPORT_DATA_CORE_MANIFEST",
+            "summary": f"Exported data core manifest to {out_path}",
+            "references": [],
+            "confidence": action.confidence,
+            "tags": ["export"],
+            "raw_ref": {"out_path": out_path},
+        }
+    )
     return result
 
 
@@ -68,4 +91,15 @@ def generate_dsar_template_file(action: ActionRequest, case_id: str, out_path: s
     text = generate_dsar_template(case, profile)
     with open(out_path, "w", encoding="utf-8") as f:
         f.write(text)
+    append_memory_entry(
+        {
+            "source": "jarvos",
+            "type": "GENERATE_DSAR_TEMPLATE",
+            "summary": f"Generated DSAR template for {case_id}",
+            "references": [],
+            "confidence": action.confidence,
+            "tags": ["dsar"],
+            "raw_ref": {"case_id": case_id},
+        }
+    )
     return result

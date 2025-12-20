@@ -15,6 +15,8 @@ from omnisystem.packages.agent_smith.interpreters.clauses import extract_clauses
 from omnisystem.packages.agent_smith.interpreters.counter_terms_templates import generate_counter_terms
 from omnisystem.packages.agent_smith.interpreters.negotiation_plans import generate_opt_out_plan
 from omnisystem.packages.core.reputation.store import add_tos_flags, increment_trackers, upsert_site
+from omnisystem.packages.core.modes.state import get_mode
+from omnisystem.packages.data_core.memory_log.store import append_memory_entry
 from omnisystem.packages.core.kernel.policy import evaluate_event
 from omnisystem.packages.data_core.ingestion.ingest_folder import ingest_folder
 from omnisystem.packages.data_core.store import store_record
@@ -230,6 +232,18 @@ def handle_event(event: Any) -> Dict[str, Any]:
     elif decision == "DEGRADE":
         stored_id = store_record(_minimize_record(record))
 
+    append_memory_entry(
+        {
+            "source": "agent_smith",
+            "type": e.event_type,
+            "summary": f"{e.event_type} decision={decision}",
+            "references": [item for item in [stored_id, audit_id, consent_id] if item],
+            "confidence": e.confidence,
+            "tags": [e.event_type.lower()],
+            "raw_ref": {"event_id": e.event_id},
+        }
+    )
+
     return {
         "status": "ok",
         "decision": decision,
@@ -374,6 +388,17 @@ def _handle_negotiation_event(e: AgentSmithEvent) -> Dict[str, Any]:
     record["audit_id"] = audit_id
 
     stored_id = store_record(record)
+    append_memory_entry(
+        {
+            "source": "agent_smith",
+            "type": e.event_type,
+            "summary": f"{e.event_type} decision={decision}",
+            "references": [item for item in [stored_id, audit_id, consent_id] if item],
+            "confidence": e.confidence,
+            "tags": [e.event_type.lower()],
+            "raw_ref": {"event_id": e.event_id},
+        }
+    )
     return {
         "status": "ok",
         "decision": decision,
@@ -497,6 +522,18 @@ def _handle_ingest_folder(e: AgentSmithEvent) -> Dict[str, Any]:
         }
         record["payload"]["path"] = "<redacted>"
         stored_id = store_record(record)
+
+    append_memory_entry(
+        {
+            "source": "agent_smith",
+            "type": e.event_type,
+            "summary": f"{e.event_type} decision={decision}",
+            "references": [item for item in [stored_id, audit_id, consent_id] if item],
+            "confidence": e.confidence,
+            "tags": [e.event_type.lower()],
+            "raw_ref": {"event_id": e.event_id},
+        }
+    )
 
     return {
         "status": "ok",
