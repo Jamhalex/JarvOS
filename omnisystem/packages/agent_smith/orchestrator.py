@@ -104,6 +104,8 @@ def handle_event(event: Any) -> Dict[str, Any]:
     else:
         e = event_from_dict(event)
 
+    mode = get_mode()
+
     if e.event_type in ("TOS_PRESENTED", "PRIVACY_PRESENTED", "COOKIE_BANNER_PRESENTED"):
         return _handle_negotiation_event(e)
     if e.event_type == "INGEST_FOLDER":
@@ -125,6 +127,18 @@ def handle_event(event: Any) -> Dict[str, Any]:
         consent_scope,
     )
     decision = policy["decision"]
+    if mode == "NANNY":
+        if decision == "ALLOW" and e.confidence < 0.8:
+            decision = "DEGRADE"
+        if decision in ("ALLOW", "DEGRADE") and e.confidence < 0.6:
+            decision = "REFUSE"
+        if e.event_type == "COOKIE_ACCEPTED":
+            categories = [str(c).lower() for c in e.payload.get("categories") or []]
+            if any(c in ("marketing", "tracking") for c in categories):
+                if "allow_marketing" not in e.scope.lower():
+                    decision = "REFUSE"
+    if mode == "FREE" and decision == "DEGRADE" and e.confidence >= 0.6:
+        decision = "ALLOW"
 
     record: Dict[str, Any] = {
         "record_id": "",
@@ -244,13 +258,16 @@ def handle_event(event: Any) -> Dict[str, Any]:
         }
     )
 
+    message = f"Event {e.event_type} recorded with decision {decision}."
+    if mode == "NANNY":
+        message += " NANNY mode active: protective constraints applied."
     return {
         "status": "ok",
         "decision": decision,
         "consent_id": consent_id,
         "audit_id": audit_id,
         "stored_id": stored_id,
-        "message": f"Event {e.event_type} recorded with decision {decision}.",
+        "message": message,
     }
 
 
@@ -267,6 +284,11 @@ def _handle_negotiation_event(e: AgentSmithEvent) -> Dict[str, Any]:
     pack = load_active_pack()
     if pack.get("negotiation_default_decision"):
         prefs.default_decision = pack.get("negotiation_default_decision")
+    mode = get_mode()
+    if mode == "NANNY":
+        prefs.default_decision = "REFUSE"
+    if mode == "FREE":
+        prefs.default_decision = "DEGRADE"
     negotiation = negotiate(clause_summary, prefs)
     decision = negotiation["decision"]
     reasons = negotiation["reasons"]
@@ -399,13 +421,16 @@ def _handle_negotiation_event(e: AgentSmithEvent) -> Dict[str, Any]:
             "raw_ref": {"event_id": e.event_id},
         }
     )
+    message = f"Event {e.event_type} recorded with decision {decision}."
+    if mode == "NANNY":
+        message += " NANNY mode active: protective constraints applied."
     return {
         "status": "ok",
         "decision": decision,
         "consent_id": consent_id,
         "audit_id": audit_id,
         "stored_id": stored_id,
-        "message": f"Event {e.event_type} recorded with decision {decision}.",
+        "message": message,
         "counter_terms": counter_terms,
     }
 
@@ -464,7 +489,15 @@ def _handle_ingest_folder(e: AgentSmithEvent) -> Dict[str, Any]:
         actor_role,
         consent_scope,
     )
+    mode = get_mode()
     decision = policy["decision"]
+    if mode == "NANNY":
+        if decision == "ALLOW" and e.confidence < 0.8:
+            decision = "DEGRADE"
+        if decision in ("ALLOW", "DEGRADE") and e.confidence < 0.6:
+            decision = "REFUSE"
+    if mode == "FREE" and decision == "DEGRADE" and e.confidence >= 0.6:
+        decision = "ALLOW"
     if mode == "copy":
         if "vault_copy" not in consent_scope.lower():
             decision = "REFUSE"
@@ -535,11 +568,14 @@ def _handle_ingest_folder(e: AgentSmithEvent) -> Dict[str, Any]:
         }
     )
 
+    message = f"Event {e.event_type} recorded with decision {decision}."
+    if mode == "NANNY":
+        message += " NANNY mode active: protective constraints applied."
     return {
         "status": "ok",
         "decision": decision,
         "consent_id": consent_id,
         "audit_id": audit_id,
         "stored_id": stored_id,
-        "message": f"Event {e.event_type} recorded with decision {decision}.",
+        "message": message,
     }

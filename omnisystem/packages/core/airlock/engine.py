@@ -25,6 +25,8 @@ from omnisystem.packages.core.policy.allowlist import is_allowed
 from omnisystem.packages.core.policy.packs.loader import load_active_pack, set_active_pack
 from omnisystem.packages.core.policy.risk_score import score as risk_score
 from omnisystem.packages.core.reputation.store import get_site, upsert_site
+from omnisystem.packages.core.modes.state import get_mode
+from omnisystem.packages.core.modes.policy import apply_mode_overrides
 from omnisystem.packages.core.identity.session_vault import (
     get_preferences,
     get_session_metadata,
@@ -261,6 +263,8 @@ def execute_action_plan(plan_id: str, actor_role: str = "user") -> Dict[str, Any
                     return {"decision": "REFUSE", "audit_id": audit_id, "plan": updated}
         prefs = get_preferences()
         pack = load_active_pack()
+        mode = get_mode()
+        overrides = apply_mode_overrides({"mode": mode})
         domain = str(flow_spec.get("domain") or "")
         site_profile = get_site(domain) if domain else {}
         if domain and not site_profile:
@@ -277,6 +281,8 @@ def execute_action_plan(plan_id: str, actor_role: str = "user") -> Dict[str, Any
         if risk["level"] == "HIGH":
             allow_use = False
         mode = str(flow_spec.get("mode") or "READ_ONLY").upper()
+        if overrides.get("force_automation_read_only"):
+            mode = "READ_ONLY"
         if mode == "SUBMIT_ENABLED" and risk["level"] == "HIGH" and not payload.get("risk_override"):
             audit_id = log_audit(
                 what="AIRLOCK_EXECUTE",
@@ -288,12 +294,16 @@ def execute_action_plan(plan_id: str, actor_role: str = "user") -> Dict[str, Any
             add_audit_id(plan_id, audit_id)
             updated = set_status(plan_id, "FAILED")
             return {"decision": "REFUSE", "audit_id": audit_id, "plan": updated}
+        ttl_override = overrides.get("session_ttl_override")
         flow_spec["session_controls"] = {
             "allow_use": allow_use,
             "allow_save": allow_save,
             "ttl_minutes": int(payload.get("ttl_minutes") or pack.get("session_ttl_minutes", 60)),
             "manual_confirm": bool(payload.get("manual_confirm")),
         }
+        if ttl_override:
+            flow_spec["session_controls"]["ttl_minutes"] = int(ttl_override)
+        flow_spec["mode"] = mode
         result = run_flow(flow_spec)
         runtime_dir = os.environ.get(
             "OMNISYSTEM_RUNTIME_DIR",

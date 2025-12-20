@@ -111,6 +111,13 @@ body {
   color: var(--muted);
 }
 
+.mode-controls {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
 .badge {
   display: inline-block;
   padding: 6px 10px;

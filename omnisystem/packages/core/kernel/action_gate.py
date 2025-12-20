@@ -7,6 +7,8 @@ from omnisystem.packages.core.policy.allowlist import is_allowed
 from omnisystem.packages.core.policy.packs.loader import load_active_pack
 from omnisystem.packages.core.policy.risk_score import score as risk_score
 from omnisystem.packages.core.reputation.store import get_site, upsert_site
+from omnisystem.packages.core.modes.state import get_mode
+from omnisystem.packages.core.modes.policy import apply_mode_overrides
 
 
 HIGH_STAKES_ACTIONS = {"DELETE_ALL", "EXPORT_ALL_RAW", "TRANSFER_DATA"}
@@ -36,6 +38,8 @@ def evaluate_action(action_request: Dict, actor_role: str = "jarvos") -> Dict:
     scope = str(action_request.get("scope", ""))
     action_type = str(action_request.get("action_type", ""))
     params = action_request.get("params") or {}
+    mode = get_mode()
+    overrides = apply_mode_overrides({"mode": mode})
 
     if not consent_id or not is_consent_valid(consent_id):
         audit_id = log_audit(
@@ -96,21 +100,23 @@ def evaluate_action(action_request: Dict, actor_role: str = "jarvos") -> Dict:
         )
         return {"decision": "REFUSE", "reason": "High-stakes action blocked", "audit_id": audit_id}
 
-    if high_stakes and confidence < 0.8:
+    threshold_high = 0.8 + overrides["min_confidence_delta"]
+    threshold_low = 0.5 + overrides["min_confidence_delta"]
+    if high_stakes and confidence < threshold_high:
         audit_id = log_audit(
             what=f"ACTION:{action_type}",
             why="Insufficient confidence for high-stakes action",
-            data_used={"confidence": confidence},
+            data_used={"confidence": confidence, "mode": mode},
             decision="REFUSE",
             confidence=confidence,
         )
         return {"decision": "REFUSE", "reason": "Low confidence", "audit_id": audit_id}
 
-    if not high_stakes and confidence < 0.5:
+    if not high_stakes and confidence < threshold_low:
         audit_id = log_audit(
             what=f"ACTION:{action_type}",
             why="Low confidence",
-            data_used={"confidence": confidence},
+            data_used={"confidence": confidence, "mode": mode},
             decision="DEGRADE",
             confidence=confidence,
         )
@@ -154,6 +160,16 @@ def evaluate_airlock_action(
         {"action_type": action_type, "payload": plan.get("payload") or {}},
         site_profile,
         pack,
+    )
+    mode = get_mode()
+    overrides = apply_mode_overrides(
+        {
+            "mode": mode,
+            "action_type": action_type,
+            "risk_level": risk["level"],
+            "confidence": confidence,
+            "sanctuary_hit": False,
+        }
     )
 
     allowed_caps = set(pack.get("allowed_capabilities") or [])
@@ -211,6 +227,7 @@ def evaluate_airlock_action(
         return {"decision": "REFUSE", "reason": "Role not allowed", "audit_id": audit_id}
 
     min_confidence = float(capability.get("min_confidence_allow") or 0.0)
+    min_confidence = min(1.0, max(0.0, min_confidence + overrides["min_confidence_delta"]))
     if risk["level"] == "HIGH":
         min_confidence = min(1.0, min_confidence + 0.05)
     elif risk["level"] == "MEDIUM":
@@ -304,6 +321,16 @@ def evaluate_airlock_action(
             confidence=confidence,
         )
         return {"decision": "REFUSE", "reason": "Missing approval token", "audit_id": audit_id}
+    if phase == "approve" and overrides["require_nanny_approval"]:
+        if action_type in ("SEND_HTTP", "SEND_EMAIL", "RUN_AUTOMATION_FLOW") and approval_token != "APPROVE_NANNY":
+            audit_id = log_audit(
+                what=f"AIRLOCK:{phase}:{action_type}",
+                why="NANNY mode requires APPROVE_NANNY",
+                data_used={"mode": mode},
+                decision="REFUSE",
+                confidence=confidence,
+            )
+            return {"decision": "REFUSE", "reason": "Nanny approval required", "audit_id": audit_id}
     if phase == "approve" and risk["level"] == "HIGH" and approval_token != "APPROVE_HIGH":
         audit_id = log_audit(
             what=f"AIRLOCK:{phase}:{action_type}",

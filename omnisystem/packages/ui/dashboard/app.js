@@ -30,10 +30,11 @@ function renderStatus(status) {
 }
 
 async function refreshStatus() {
-  const [items, audit, jarvos] = await Promise.all([
+  const [items, audit, jarvos, mode] = await Promise.all([
     api("/data-core/items"),
     api("/audit"),
     api("/jarvos/status"),
+    api("/mode"),
   ]);
   renderStatus({
     runtime: jarvos.runtime,
@@ -41,6 +42,9 @@ async function refreshStatus() {
     audit_count: (audit.entries || []).length,
     jarvos_mode: jarvos.mode || "READ_ONLY",
   });
+  if (mode && mode.mode) {
+    qs("#mode-select").value = mode.mode;
+  }
 }
 
 async function refreshAudit() {
@@ -609,6 +613,24 @@ qs("#memory-reconstruct").addEventListener("click", async () => {
     body: JSON.stringify({ memory_id: memoryId, consent_id: consentId }),
   });
   qs("#memory-reconstruction").textContent = JSON.stringify(result, null, 2);
+});
+qs("#mode-apply").addEventListener("click", async () => {
+  const mode = qs("#mode-select").value;
+  const consentId = qs("#mode-consent-id").value.trim();
+  if (!consentId) {
+    alert("consent_id required to change mode.");
+    return;
+  }
+  const confirmText = prompt(`Type CONFIRM to switch to ${mode}`);
+  if (confirmText !== "CONFIRM") return;
+  const result = await api("/mode", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ mode, consent_id: consentId, confidence: 1.0 }),
+  });
+  qs("#mode-consent-id").value = "";
+  refreshStatus();
+  alert(JSON.stringify(result));
 });
 
 refreshStatus();

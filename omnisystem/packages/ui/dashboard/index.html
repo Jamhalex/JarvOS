@@ -15,6 +15,19 @@
           <p>JarvOS • Agent Smith • Data Core • Core</p>
         </div>
       </div>
+      <div class="mode-controls">
+        <span>Mode:</span>
+        <select id="mode-select">
+          <option value="READ_ONLY">READ_ONLY</option>
+          <option value="MIN_ACTIONS">MIN_ACTIONS</option>
+          <option value="CONTROLLED">CONTROLLED</option>
+          <option value="NANNY">NANNY</option>
+          <option value="MEMORY_ANALYSIS">MEMORY_ANALYSIS</option>
+          <option value="FREE">FREE</option>
+        </select>
+        <input id="mode-consent-id" placeholder="consent_id (system.mode.set)" />
+        <button id="mode-apply">Apply</button>
+      </div>
       <div id="status-bar" class="status"></div>
       <nav class="nav">
         <button data-tab="jarvos">JarvOS</button>
