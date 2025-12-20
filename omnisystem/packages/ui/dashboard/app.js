@@ -19,6 +19,30 @@ async function api(path, options = {}) {
   return res.json();
 }
 
+function renderStatus(status) {
+  qs("#status-bar").innerHTML = `
+    <span>Runtime: ${status.runtime || "unknown"}</span>
+    <span>Items: ${status.item_count}</span>
+    <span>Audit: ${status.audit_count}</span>
+    <span>JarvOS: ${status.jarvos_mode}</span>
+  `;
+  qs("#jarvos-mode").textContent = status.jarvos_mode;
+}
+
+async function refreshStatus() {
+  const [items, audit, jarvos] = await Promise.all([
+    api("/data-core/items"),
+    api("/audit"),
+    api("/jarvos/status"),
+  ]);
+  renderStatus({
+    runtime: jarvos.runtime,
+    item_count: (items.items || []).length,
+    audit_count: (audit.entries || []).length,
+    jarvos_mode: jarvos.mode || "READ_ONLY",
+  });
+}
+
 async function refreshAudit() {
   const search = qs("#audit-search").value.toLowerCase();
   const data = await api("/audit");
@@ -43,6 +67,7 @@ async function refreshAudit() {
       if (!confirm("Delete audit entry?")) return;
       await api(`/audit/${btn.dataset.del}`, { method: "DELETE" });
       refreshAudit();
+      refreshStatus();
     });
   });
 }
@@ -72,10 +97,18 @@ async function refreshConsents() {
 async function refreshItems() {
   const type = qs("#filter-type").value;
   const source = qs("#filter-source").value;
-  const params = new URLSearchParams();
-  if (type) params.set("type", type);
-  if (source) params.set("source", source);
-  const data = await api(`/data-core/items?${params.toString()}`);
+  const q = qs("#search-q").value;
+  let url = "/data-core/items";
+  if (q) {
+    const params = new URLSearchParams({ q });
+    url = `/data-core/search?${params.toString()}`;
+  } else {
+    const params = new URLSearchParams();
+    if (type) params.set("type", type);
+    if (source) params.set("source", source);
+    url = `/data-core/items?${params.toString()}`;
+  }
+  const data = await api(url);
   const items = data.items || [];
   qs("#items-list").innerHTML = items
     .map(
@@ -89,6 +122,21 @@ async function refreshItems() {
       qs("#item-detail").textContent = JSON.stringify(detail.item, null, 2);
     });
   });
+}
+
+async function refreshDecisions() {
+  const data = await api("/agent/decisions");
+  const list = data.decisions || [];
+  qs("#agent-decisions").innerHTML = list
+    .map(
+      (entry) =>
+        `<div class="card"><strong>${entry.what}</strong><pre>${JSON.stringify(
+          entry,
+          null,
+          2
+        )}</pre></div>`
+    )
+    .join("");
 }
 
 async function refreshDsar() {
@@ -126,12 +174,71 @@ qs("#submit-event").addEventListener("click", async () => {
   qs("#submit-result").textContent = JSON.stringify(result, null, 2);
   refreshAudit();
   refreshItems();
+  refreshDecisions();
+  refreshStatus();
+});
+
+qs("#jarvos-query-btn").addEventListener("click", async () => {
+  const text = qs("#jarvos-query").value.trim();
+  if (!text) return;
+  const result = await api("/jarvos/query", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ text }),
+  });
+  qs("#jarvos-query-result").textContent = JSON.stringify(result, null, 2);
+  refreshAudit();
+  refreshStatus();
+});
+
+qs("#jarvos-export-audit").addEventListener("click", async () => {
+  const consentId = qs("#jarvos-consent").value.trim();
+  const out = qs("#jarvos-out").value.trim();
+  if (!consentId || !out) return;
+  const result = await api("/jarvos/action", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      action_type: "EXPORT_AUDIT_LOG",
+      params: { out },
+      purpose: "export audit log",
+      scope: "audit_export",
+      retention: "1d",
+      confidence: 0.9,
+      consent_id: consentId,
+    }),
+  });
+  qs("#jarvos-action-result").textContent = JSON.stringify(result, null, 2);
+  refreshAudit();
+});
+
+qs("#jarvos-export-manifest").addEventListener("click", async () => {
+  const consentId = qs("#jarvos-consent").value.trim();
+  const out = qs("#jarvos-out").value.trim();
+  if (!consentId || !out) return;
+  const result = await api("/jarvos/action", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      action_type: "EXPORT_DATA_CORE_MANIFEST",
+      params: { out },
+      purpose: "export manifest",
+      scope: "manifest_export",
+      retention: "1d",
+      confidence: 0.9,
+      consent_id: consentId,
+    }),
+  });
+  qs("#jarvos-action-result").textContent = JSON.stringify(result, null, 2);
+  refreshAudit();
 });
 
 qs("#refresh-items").addEventListener("click", refreshItems);
 qs("#audit-search").addEventListener("input", refreshAudit);
 
+refreshStatus();
 refreshAudit();
 refreshConsents();
 refreshItems();
+refreshDecisions();
 refreshDsar();
