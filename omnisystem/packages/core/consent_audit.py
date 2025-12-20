@@ -1,0 +1,79 @@
+import json
+import os
+import uuid
+from typing import Any, Dict
+
+
+def _runtime_dir() -> str:
+    return os.environ.get(
+        "OMNISYSTEM_RUNTIME_DIR",
+        os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "..", ".runtime")),
+    )
+
+
+def _ensure_runtime() -> str:
+    runtime_dir = _runtime_dir()
+    os.makedirs(runtime_dir, exist_ok=True)
+    return runtime_dir
+
+
+def create_consent(purpose: str, scope: str, retention: str, source: str) -> str:
+    consent_id = uuid.uuid4().hex
+    entry = {
+        "consent_id": consent_id,
+        "purpose": purpose,
+        "scope": scope,
+        "retention": retention,
+        "source": source,
+    }
+    runtime_dir = _ensure_runtime()
+    path = os.path.join(runtime_dir, "consent.jsonl")
+    with open(path, "a", encoding="utf-8") as f:
+        f.write(json.dumps(entry, ensure_ascii=True) + "\n")
+    return consent_id
+
+
+def is_consent_valid(consent_id: str) -> bool:
+    runtime_dir = _ensure_runtime()
+    path = os.path.join(runtime_dir, "consent.jsonl")
+    if not os.path.exists(path):
+        return False
+    with open(path, "r", encoding="utf-8") as f:
+        for line in f:
+            line = line.strip()
+            if not line:
+                continue
+            try:
+                data = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            if data.get("consent_id") == consent_id:
+                return True
+    return False
+
+
+def log_audit(
+    what: str,
+    why: str,
+    data_used: Any,
+    decision: str,
+    confidence: float,
+    user_visible: bool = True,
+    deletable: bool = True,
+) -> str:
+    entry_id = uuid.uuid4().hex
+    entry: Dict[str, Any] = {
+        "entry_id": entry_id,
+        "what": what,
+        "why": why,
+        "data_used": data_used,
+        "decision": decision,
+        "confidence": confidence,
+        "user_visible": user_visible,
+        "deletable": deletable,
+    }
+    runtime_dir = _ensure_runtime()
+    path = os.path.join(runtime_dir, "audit.jsonl")
+    with open(path, "a", encoding="utf-8") as f:
+        f.write(json.dumps(entry, ensure_ascii=True) + "\n")
+    return entry_id
