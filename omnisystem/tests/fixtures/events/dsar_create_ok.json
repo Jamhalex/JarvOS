@@ -1,0 +1,9 @@
+{
+  "controller": "Apple",
+  "request_type": "ACCESS",
+  "consent_scope": "data_rights",
+  "consent_purpose": "request data access",
+  "consent_retention": "30d",
+  "confidence": 0.9,
+  "actor_role": "user"
+}

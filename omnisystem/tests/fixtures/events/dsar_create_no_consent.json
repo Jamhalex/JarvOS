@@ -1,0 +1,9 @@
+{
+  "controller": "Meta",
+  "request_type": "ACCESS",
+  "consent_scope": "cookies",
+  "consent_purpose": "request data access",
+  "consent_retention": "30d",
+  "confidence": 0.9,
+  "actor_role": "user"
+}

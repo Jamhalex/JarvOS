@@ -9,7 +9,12 @@ from datetime import datetime
 
 
 SANCTUARY_CATEGORIES = {"health", "finance", "biometric", "child"}
-HIGH_STAKES_EVENTS = {"IMPORT_TAKEOUT_FOLDER", "INGEST_PHONE_BACKUP"}
+HIGH_STAKES_EVENTS = {
+    "IMPORT_TAKEOUT_FOLDER",
+    "INGEST_PHONE_BACKUP",
+    "DSAR_CREATE",
+    "DSAR_EXPORT_INGEST",
+}
 
 
 def _event_categories(event: dict) -> set:

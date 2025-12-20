@@ -5,6 +5,14 @@ import uuid
 from datetime import datetime, timezone
 
 from omnisystem.packages.agent_smith.orchestrator import handle_event
+from omnisystem.packages.agent_smith.interpreters.dsar_templates import generate_dsar_template
+from omnisystem.packages.core.dsar.store import get_case
+from omnisystem.packages.core.dsar.workflow import (
+    attach_artifact,
+    create_dsar_case,
+    ingest_export,
+    set_case_status,
+)
 from omnisystem.packages.core.identity.profile import IdentityProfile, load_profile, save_profile
 
 
@@ -44,6 +52,33 @@ def main() -> int:
     set_profile.add_argument("--device", action="append", default=[])
 
     sub.add_parser("show-profile", help="Show identity profile")
+
+    dsar = sub.add_parser("dsar", help="DSAR workflow commands")
+    dsar_sub = dsar.add_subparsers(dest="dsar_cmd", required=True)
+    dsar_create = dsar_sub.add_parser("create", help="Create DSAR case")
+    dsar_create.add_argument("--controller", required=True)
+    dsar_create.add_argument("--type", dest="request_type", required=True)
+    dsar_create.add_argument("--consent-scope", required=True)
+    dsar_create.add_argument("--consent-purpose", required=True)
+    dsar_create.add_argument("--consent-retention", required=True)
+    dsar_create.add_argument("--confidence", type=float, required=True)
+    dsar_create.add_argument("--actor-role", default="user")
+
+    dsar_template = dsar_sub.add_parser("template", help="Generate DSAR template")
+    dsar_template.add_argument("case_id")
+
+    dsar_status = dsar_sub.add_parser("status", help="Update DSAR case status")
+    dsar_status.add_argument("case_id")
+    dsar_status.add_argument("--set", dest="status", required=True)
+
+    dsar_attach = dsar_sub.add_parser("attach", help="Attach DSAR artifact")
+    dsar_attach.add_argument("case_id")
+    dsar_attach.add_argument("--kind", required=True)
+    dsar_attach.add_argument("--path", required=True)
+
+    dsar_ingest = dsar_sub.add_parser("ingest-export", help="Ingest DSAR export zip")
+    dsar_ingest.add_argument("case_id")
+    dsar_ingest.add_argument("--path", required=True)
 
     args = parser.parse_args()
 
@@ -113,6 +148,39 @@ def main() -> int:
         profile = load_profile()
         print(json.dumps(profile.__dict__, ensure_ascii=True, indent=2))
         return 0
+
+    if args.cmd == "dsar":
+        profile = load_profile()
+        if args.dsar_cmd == "create":
+            result = create_dsar_case(
+                subject_id=profile.subject_id,
+                controller=args.controller,
+                request_type=args.request_type,
+                consent_scope=args.consent_scope,
+                consent_purpose=args.consent_purpose,
+                consent_retention=args.consent_retention,
+                confidence=args.confidence,
+                actor_role=args.actor_role,
+                profile=profile,
+            )
+            print(json.dumps(result, ensure_ascii=True))
+            return 0
+        if args.dsar_cmd == "template":
+            case = get_case(args.case_id)
+            print(generate_dsar_template(case, profile))
+            return 0
+        if args.dsar_cmd == "status":
+            result = set_case_status(args.case_id, args.status)
+            print(json.dumps(result, ensure_ascii=True))
+            return 0
+        if args.dsar_cmd == "attach":
+            result = attach_artifact(args.case_id, args.kind, args.path)
+            print(json.dumps(result, ensure_ascii=True))
+            return 0
+        if args.dsar_cmd == "ingest-export":
+            result = ingest_export(args.case_id, args.path, profile)
+            print(json.dumps(result, ensure_ascii=True))
+            return 0
 
     return 1
 
