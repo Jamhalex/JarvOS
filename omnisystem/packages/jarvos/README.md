@@ -1,3 +1,3 @@
 # JarvOS
 
-Inactive until Agent Smith + Data Core work.
+JarvOS inactive until Agent Smith + Data Core are functional
