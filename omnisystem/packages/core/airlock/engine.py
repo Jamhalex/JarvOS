@@ -22,10 +22,14 @@ from omnisystem.packages.core.connectors.email import send_email
 from omnisystem.packages.core.connectors.http import redact_body, redact_headers, send_http
 from omnisystem.packages.core.kernel.action_gate import evaluate_airlock_action
 from omnisystem.packages.core.policy.allowlist import is_allowed
-from omnisystem.packages.core.policy.packs.loader import load_active_pack
+from omnisystem.packages.core.policy.packs.loader import load_active_pack, set_active_pack
 from omnisystem.packages.core.policy.risk_score import score as risk_score
 from omnisystem.packages.core.reputation.store import get_site, upsert_site
-from omnisystem.packages.core.identity.session_vault import get_preferences, get_session_metadata
+from omnisystem.packages.core.identity.session_vault import (
+    get_preferences,
+    get_session_metadata,
+    set_preferences as set_session_preferences,
+)
 from omnisystem.packages.data_core.store import store_record
 
 
@@ -322,6 +326,17 @@ def execute_action_plan(plan_id: str, actor_role: str = "user") -> Dict[str, Any
             "snapshots": result.get("snapshots"),
             "screenshots": result.get("screenshots"),
         }
+    elif capability.get("action_type") == "APPLY_RECOMMENDATION":
+        payload = plan.get("payload") or {}
+        changes = payload.get("changes") or {}
+        applied = {}
+        if "pack" in changes:
+            pack = set_active_pack(str(changes.get("pack")))
+            applied["pack"] = pack.get("name")
+        if "session_ttl_minutes" in changes:
+            prefs = set_session_preferences(int(changes.get("session_ttl_minutes")))
+            applied["session_ttl_minutes"] = prefs.get("allow_reuse_minutes", 0)
+        artifact_payload = {"kind": "recommendation_apply", "changes": applied}
     else:
         audit_id = log_audit(
             what="AIRLOCK_EXECUTE",

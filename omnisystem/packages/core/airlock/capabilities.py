@@ -53,6 +53,36 @@ CAPABILITIES = {
         "sanctuary_required": False,
         "connector": "session",
     },
+    "twin.build": {
+        "capability_id": "twin.build",
+        "action_type": "BUILD_TWIN",
+        "risk_level": "MEDIUM",
+        "required_scopes": ["twin.build"],
+        "allowed_roles": ["jarvos", "agent_smith", "user"],
+        "min_confidence_allow": 0.8,
+        "sanctuary_required": False,
+        "connector": "twin",
+    },
+    "twin.view": {
+        "capability_id": "twin.view",
+        "action_type": "VIEW_TWIN",
+        "risk_level": "LOW",
+        "required_scopes": ["twin.view"],
+        "allowed_roles": ["jarvos", "agent_smith", "user"],
+        "min_confidence_allow": 0.5,
+        "sanctuary_required": False,
+        "connector": "twin",
+    },
+    "policy.apply": {
+        "capability_id": "policy.apply",
+        "action_type": "APPLY_RECOMMENDATION",
+        "risk_level": "MEDIUM",
+        "required_scopes": ["policy.apply"],
+        "allowed_roles": ["jarvos", "agent_smith", "user"],
+        "min_confidence_allow": 0.8,
+        "sanctuary_required": False,
+        "connector": "policy",
+    },
 }
 
 
