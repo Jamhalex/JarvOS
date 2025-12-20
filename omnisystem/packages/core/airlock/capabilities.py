@@ -23,6 +23,16 @@ CAPABILITIES = {
         "sanctuary_required": True,
         "connector": "http",
     },
+    "automation.dom_airlock": {
+        "capability_id": "automation.dom_airlock",
+        "action_type": "RUN_AUTOMATION_FLOW",
+        "risk_level": "HIGH",
+        "required_scopes": ["external.automation.run"],
+        "allowed_roles": ["jarvos", "agent_smith"],
+        "min_confidence_allow": 0.95,
+        "sanctuary_required": True,
+        "connector": "automation",
+    },
 }
 
 

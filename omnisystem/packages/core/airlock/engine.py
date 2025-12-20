@@ -1,3 +1,4 @@
+import os
 from typing import Any, Dict, Optional
 
 from omnisystem.packages.core.airlock.capabilities import (
@@ -16,9 +17,11 @@ from omnisystem.packages.core.airlock.store import (
     set_status,
 )
 from omnisystem.packages.core.consent_audit import log_audit
+from omnisystem.packages.core.connectors.automation import run_flow
 from omnisystem.packages.core.connectors.email import send_email
 from omnisystem.packages.core.connectors.http import redact_body, redact_headers, send_http
 from omnisystem.packages.core.kernel.action_gate import evaluate_airlock_action
+from omnisystem.packages.core.policy.allowlist import is_allowed
 from omnisystem.packages.data_core.store import store_record
 
 
@@ -216,6 +219,48 @@ def execute_action_plan(plan_id: str, actor_role: str = "user") -> Dict[str, Any
                 "headers": redact_headers(result.get("headers") or {}),
                 "body": redact_body(result.get("body")),
             },
+        }
+    elif capability.get("action_type") == "RUN_AUTOMATION_FLOW":
+        payload = plan.get("payload") or {}
+        flow_spec = payload.get("flow_spec") or {}
+        start_url = str(flow_spec.get("start_url", ""))
+        if start_url and not is_allowed("GET", start_url):
+            audit_id = log_audit(
+                what="AIRLOCK_EXECUTE",
+                why="Automation flow start_url not allowlisted",
+                data_used={"start_url": start_url},
+                decision="REFUSE",
+                confidence=float(plan.get("confidence") or 0.0),
+            )
+            add_audit_id(plan_id, audit_id)
+            updated = set_status(plan_id, "FAILED")
+            return {"decision": "REFUSE", "audit_id": audit_id, "plan": updated}
+        for step in flow_spec.get("steps") or []:
+            if str(step.get("type", "")).upper() == "NAVIGATE":
+                url = str(step.get("url") or "")
+                if url and not is_allowed("GET", url):
+                    audit_id = log_audit(
+                        what="AIRLOCK_EXECUTE",
+                        why="Automation navigate not allowlisted",
+                        data_used={"url": url},
+                        decision="REFUSE",
+                        confidence=float(plan.get("confidence") or 0.0),
+                    )
+                    add_audit_id(plan_id, audit_id)
+                    updated = set_status(plan_id, "FAILED")
+                    return {"decision": "REFUSE", "audit_id": audit_id, "plan": updated}
+        result = run_flow(flow_spec)
+        artifact_payload = {
+            "kind": "automation",
+            "flow_id": flow_spec.get("flow_id"),
+            "run_id": result.get("run_id"),
+            "status": result.get("status"),
+            "stop_reason": result.get("stop_reason"),
+            "actions_log_path": os.path.join(
+                os.environ.get("OMNISYSTEM_RUNTIME_DIR", ""), "automation", "runs", result.get("run_id", ""), "actions.jsonl"
+            ),
+            "snapshots": result.get("snapshots"),
+            "screenshots": result.get("screenshots"),
         }
     else:
         audit_id = log_audit(

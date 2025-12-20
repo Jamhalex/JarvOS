@@ -199,6 +199,21 @@ def evaluate_airlock_action(
                 confidence=confidence,
             )
             return {"decision": "REFUSE", "reason": "HTTP target not allowlisted", "audit_id": audit_id}
+    if str(target.get("kind", "")).lower() == "automation":
+        url = str(target.get("start_url", ""))
+        if url and not is_allowed("GET", url):
+            audit_id = log_audit(
+                what=f"AIRLOCK:{phase}:{action_type}",
+                why="Automation start_url not allowlisted",
+                data_used={"url": url},
+                decision="REFUSE",
+                confidence=confidence,
+            )
+            return {
+                "decision": "REFUSE",
+                "reason": "Automation start_url not allowlisted",
+                "audit_id": audit_id,
+            }
 
     if phase == "approve" and not approval_token:
         audit_id = log_audit(
