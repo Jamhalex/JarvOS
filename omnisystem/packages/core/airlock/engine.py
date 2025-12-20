@@ -250,6 +250,23 @@ def execute_action_plan(plan_id: str, actor_role: str = "user") -> Dict[str, Any
                     updated = set_status(plan_id, "FAILED")
                     return {"decision": "REFUSE", "audit_id": audit_id, "plan": updated}
         result = run_flow(flow_spec)
+        runtime_dir = os.environ.get(
+            "OMNISYSTEM_RUNTIME_DIR",
+            os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "..", ".runtime")),
+        )
+        run_audit_id = log_audit(
+            what="AUTOMATION_RUN",
+            why="Automation flow executed",
+            data_used={
+                "flow_id": flow_spec.get("flow_id"),
+                "run_id": result.get("run_id"),
+                "status": result.get("status"),
+                "stop_reason": result.get("stop_reason"),
+            },
+            decision="ALLOW" if result.get("status") == "COMPLETED" else "DEGRADE",
+            confidence=float(plan.get("confidence") or 0.0),
+        )
+        add_audit_id(plan_id, run_audit_id)
         artifact_payload = {
             "kind": "automation",
             "flow_id": flow_spec.get("flow_id"),
@@ -257,7 +274,7 @@ def execute_action_plan(plan_id: str, actor_role: str = "user") -> Dict[str, Any
             "status": result.get("status"),
             "stop_reason": result.get("stop_reason"),
             "actions_log_path": os.path.join(
-                os.environ.get("OMNISYSTEM_RUNTIME_DIR", ""), "automation", "runs", result.get("run_id", ""), "actions.jsonl"
+                runtime_dir, "automation", "runs", result.get("run_id", ""), "actions.jsonl"
             ),
             "snapshots": result.get("snapshots"),
             "screenshots": result.get("screenshots"),

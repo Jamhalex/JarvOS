@@ -1,0 +1,14 @@
+{
+  "flow_id": "OPT_OUT_ADS_READONLY",
+  "name": "Opt Out Ads (Read Only)",
+  "domain": "example.com",
+  "start_url": "https://example.com/privacy/opt-out",
+  "steps": [
+    { "type": "NAVIGATE", "url": "https://example.com/privacy/opt-out" },
+    { "type": "SNAPSHOT", "note": "capture opt-out page" },
+    { "type": "SCREENSHOT", "note": "capture opt-out page" }
+  ],
+  "mode": "READ_ONLY",
+  "stop_conditions": ["LOGIN_REQUIRED", "CAPTCHA"],
+  "redaction_rules": ["password"]
+}

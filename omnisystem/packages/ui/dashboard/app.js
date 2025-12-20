@@ -183,6 +183,7 @@ async function refreshAirlock() {
     btn.addEventListener("click", async () => {
       const detail = await api(`/airlock/plan/${btn.dataset.airlockView}`);
       qs("#airlock-detail").textContent = JSON.stringify(detail, null, 2);
+      qs("#airlock-preview").textContent = JSON.stringify(detail.preview || {}, null, 2);
     });
   });
 
@@ -192,6 +193,8 @@ async function refreshAirlock() {
         method: "POST",
       });
       qs("#airlock-detail").textContent = JSON.stringify(result, null, 2);
+      const detail = await api(`/airlock/plan/${btn.dataset.airlockPreview}`);
+      qs("#airlock-preview").textContent = JSON.stringify(detail.preview || {}, null, 2);
       refreshAirlock();
       refreshAudit();
     });

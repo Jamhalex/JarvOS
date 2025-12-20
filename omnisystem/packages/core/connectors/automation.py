@@ -66,6 +66,21 @@ def _load_html(url: str) -> str:
         return resp.read().decode("utf-8", errors="replace")
 
 
+ALLOWED_STEP_TYPES = {"NAVIGATE", "CLICK", "FILL", "WAIT", "SCREENSHOT", "SNAPSHOT"}
+
+
+def validate_flow_spec(flow_spec: Dict[str, Any]) -> List[str]:
+    errors = []
+    for key in ("flow_id", "name", "domain", "start_url", "steps"):
+        if not flow_spec.get(key):
+            errors.append(f"missing_{key}")
+    for step in flow_spec.get("steps") or []:
+        step_type = str(step.get("type", "")).upper()
+        if step_type not in ALLOWED_STEP_TYPES:
+            errors.append(f"invalid_step_type:{step_type}")
+    return errors
+
+
 def run_flow(flow_spec: Dict[str, Any]) -> Dict[str, Any]:
     run_id = uuid.uuid4().hex
     runtime_dir = _runtime_dir()
@@ -74,6 +89,20 @@ def run_flow(flow_spec: Dict[str, Any]) -> Dict[str, Any]:
     actions_log: List[Dict[str, Any]] = []
     snapshots: List[str] = []
     screenshots: List[str] = []
+
+    errors = validate_flow_spec(flow_spec)
+    if errors:
+        _write_jsonl(os.path.join(run_dir, "actions.jsonl"), actions_log)
+        return {
+            "run_id": run_id,
+            "status": "REFUSED",
+            "stop_reason": "INVALID_FLOW",
+            "errors": errors,
+            "actions_log": actions_log,
+            "snapshots": snapshots,
+            "screenshots": screenshots,
+            "start_url": flow_spec.get("start_url", ""),
+        }
 
     current_url = flow_spec.get("start_url", "")
     dom = ""

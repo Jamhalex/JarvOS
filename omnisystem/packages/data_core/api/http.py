@@ -262,6 +262,25 @@ class DashboardHandler(BaseHTTPRequestHandler):
                         "body": redact_body(body),
                     },
                 }
+            if str(target.get("kind", "")).lower() == "automation":
+                payload = plan.get("payload") or {}
+                flow_spec = payload.get("flow_spec") or {}
+                start_url = str(flow_spec.get("start_url", ""))
+                blocked = []
+                if start_url and not is_allowed("GET", start_url):
+                    blocked.append(start_url)
+                for step in flow_spec.get("steps") or []:
+                    if str(step.get("type", "")).upper() == "NAVIGATE":
+                        url = str(step.get("url") or "")
+                        if url and not is_allowed("GET", url):
+                            blocked.append(url)
+                preview = {
+                    "allowlisted": len(blocked) == 0,
+                    "blocked_urls": blocked,
+                    "flow_id": flow_spec.get("flow_id"),
+                    "mode": flow_spec.get("mode"),
+                    "steps": flow_spec.get("steps"),
+                }
             return self._json(200, {"plan": plan, "preview": preview})
 
         return self._json(404, {"error": "Not found"})

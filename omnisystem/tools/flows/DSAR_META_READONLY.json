@@ -1,0 +1,14 @@
+{
+  "flow_id": "DSAR_META_READONLY",
+  "name": "DSAR Meta (Read Only)",
+  "domain": "example.com",
+  "start_url": "https://example.com/privacy/dsar",
+  "steps": [
+    { "type": "NAVIGATE", "url": "https://example.com/privacy/dsar" },
+    { "type": "SNAPSHOT", "note": "capture initial page" },
+    { "type": "SCREENSHOT", "note": "capture initial page" }
+  ],
+  "mode": "READ_ONLY",
+  "stop_conditions": ["LOGIN_REQUIRED", "CAPTCHA"],
+  "redaction_rules": ["password"]
+}
