@@ -81,7 +81,7 @@ def validate_flow_spec(flow_spec: Dict[str, Any]) -> List[str]:
     return errors
 
 
-def run_flow(flow_spec: Dict[str, Any]) -> Dict[str, Any]:
+def _run_flow_mock(flow_spec: Dict[str, Any]) -> Dict[str, Any]:
     run_id = uuid.uuid4().hex
     runtime_dir = _runtime_dir()
     run_dir = os.path.join(runtime_dir, "automation", "runs", run_id)
@@ -190,3 +190,131 @@ def run_flow(flow_spec: Dict[str, Any]) -> Dict[str, Any]:
         "screenshots": screenshots,
         "start_url": flow_spec.get("start_url", ""),
     }
+
+
+def run_flow(flow_spec: Dict[str, Any]) -> Dict[str, Any]:
+    driver = os.environ.get("OMNISYSTEM_AUTOMATION_DRIVER", "mock").lower()
+    if driver != "playwright":
+        return _run_flow_mock(flow_spec)
+    try:
+        from playwright.sync_api import sync_playwright
+    except Exception as exc:
+        raise RuntimeError("Playwright not installed") from exc
+
+    run_id = uuid.uuid4().hex
+    runtime_dir = _runtime_dir()
+    run_dir = os.path.join(runtime_dir, "automation", "runs", run_id)
+    os.makedirs(run_dir, exist_ok=True)
+    actions_log: List[Dict[str, Any]] = []
+    snapshots: List[str] = []
+    screenshots: List[str] = []
+
+    errors = validate_flow_spec(flow_spec)
+    if errors:
+        _write_jsonl(os.path.join(run_dir, "actions.jsonl"), actions_log)
+        return {
+            "run_id": run_id,
+            "status": "REFUSED",
+            "stop_reason": "INVALID_FLOW",
+            "errors": errors,
+            "actions_log": actions_log,
+            "snapshots": snapshots,
+            "screenshots": screenshots,
+            "start_url": flow_spec.get("start_url", ""),
+        }
+
+    steps = flow_spec.get("steps") or []
+    stop_conditions = flow_spec.get("stop_conditions") or []
+    redaction_rules = flow_spec.get("redaction_rules") or []
+    mode = flow_spec.get("mode", "READ_ONLY")
+
+    with sync_playwright() as p:
+        browser = p.chromium.launch(headless=True)
+        page = browser.new_page()
+        dom = ""
+        for idx, step in enumerate(steps):
+            step_type = str(step.get("type", "")).upper()
+            selector = step.get("selector") or ""
+            value_ref = step.get("value_ref") or ""
+            note = str(step.get("note") or "")
+            if mode == "READ_ONLY":
+                if step_type == "CLICK" and "submit" in (selector + note).lower():
+                    _write_jsonl(os.path.join(run_dir, "actions.jsonl"), actions_log)
+                    browser.close()
+                    return {
+                        "run_id": run_id,
+                        "status": "STOPPED",
+                        "stop_reason": "READ_ONLY_BLOCKED",
+                        "actions_log": actions_log,
+                        "snapshots": snapshots,
+                        "screenshots": screenshots,
+                        "start_url": flow_spec.get("start_url", ""),
+                    }
+                if step_type == "FILL" and "password" in selector.lower():
+                    _write_jsonl(os.path.join(run_dir, "actions.jsonl"), actions_log)
+                    browser.close()
+                    return {
+                        "run_id": run_id,
+                        "status": "STOPPED",
+                        "stop_reason": "LOGIN_REQUIRED",
+                        "actions_log": actions_log,
+                        "snapshots": snapshots,
+                        "screenshots": screenshots,
+                        "start_url": flow_spec.get("start_url", ""),
+                    }
+
+            action_entry = {
+                "step": idx + 1,
+                "type": step_type,
+                "selector": selector,
+                "timestamp": _now(),
+            }
+            if step_type == "NAVIGATE":
+                page.goto(step.get("url") or flow_spec.get("start_url"))
+            elif step_type == "CLICK":
+                page.click(selector)
+            elif step_type == "FILL":
+                page.fill(selector, str(value_ref))
+                action_entry["value"] = redact_value(selector, str(value_ref), redaction_rules)
+            elif step_type == "WAIT":
+                page.wait_for_selector(selector)
+            elif step_type == "SNAPSHOT":
+                dom = page.content()
+                redacted_dom = redact_dom(dom, redaction_rules)
+                snap_path = os.path.join(run_dir, f"snapshot_{idx+1}.html")
+                with open(snap_path, "w", encoding="utf-8") as f:
+                    f.write(redacted_dom)
+                snapshots.append(snap_path)
+            elif step_type == "SCREENSHOT":
+                shot_path = os.path.join(run_dir, f"screenshot_{idx+1}.png")
+                page.screenshot(path=shot_path, full_page=True)
+                screenshots.append(shot_path)
+
+            actions_log.append(action_entry)
+
+            dom = page.content()
+            hit, reason = _detect_stop(dom, stop_conditions)
+            if hit:
+                _write_jsonl(os.path.join(run_dir, "actions.jsonl"), actions_log)
+                browser.close()
+                return {
+                    "run_id": run_id,
+                    "status": "STOPPED",
+                    "stop_reason": reason,
+                    "actions_log": actions_log,
+                    "snapshots": snapshots,
+                    "screenshots": screenshots,
+                    "start_url": flow_spec.get("start_url", ""),
+                }
+
+        _write_jsonl(os.path.join(run_dir, "actions.jsonl"), actions_log)
+        browser.close()
+        return {
+            "run_id": run_id,
+            "status": "COMPLETED",
+            "stop_reason": "",
+            "actions_log": actions_log,
+            "snapshots": snapshots,
+            "screenshots": screenshots,
+            "start_url": flow_spec.get("start_url", ""),
+        }
