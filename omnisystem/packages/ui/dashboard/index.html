@@ -23,6 +23,7 @@
         <button data-tab="airlock">Airlock</button>
         <button data-tab="sessions">Sessions</button>
         <button data-tab="reputation">Reputation</button>
+        <button data-tab="twin">Twin</button>
         <button data-tab="core">Core</button>
       </nav>
     </header>
@@ -144,6 +145,35 @@
             <button id="reputation-save">Save</button>
             <button id="reputation-reset">Reset</button>
             <pre id="reputation-detail"></pre>
+          </div>
+        </div>
+      </section>
+
+      <section id="twin" class="panel">
+        <h2>Data Twin</h2>
+        <div class="card">
+          <h3>Build Twin</h3>
+          <div class="filters">
+            <input id="twin-consent-id" placeholder="consent_id (twin.build)" />
+            <input id="twin-subject" placeholder="subject_id" />
+            <input id="twin-window" placeholder="window days (e.g. 30)" />
+            <input id="twin-exclusions" placeholder="exclusions (comma-separated)" />
+            <button id="twin-build">Build</button>
+          </div>
+          <pre id="twin-build-result"></pre>
+        </div>
+        <div class="split">
+          <div class="card">
+            <h3>Insights</h3>
+            <div id="twin-insights"></div>
+          </div>
+          <div class="card">
+            <h3>Features</h3>
+            <pre id="twin-features"></pre>
+          </div>
+          <div class="card">
+            <h3>Recommendations</h3>
+            <div id="twin-recommendations"></div>
           </div>
         </div>
       </section>

@@ -216,6 +216,60 @@ async function refreshReputation() {
   });
 }
 
+async function refreshTwin() {
+  const subject = qs("#twin-subject").value.trim();
+  const consentId = qs("#twin-consent-id").value.trim();
+  const qsParams = new URLSearchParams();
+  if (subject) qsParams.set("subject_id", subject);
+  if (consentId) qsParams.set("consent_id", consentId);
+  const features = await api(`/twin/features?${qsParams.toString()}`);
+  const insights = await api(`/twin/insights?${qsParams.toString()}`);
+  const recs = await api(`/twin/recommendations?${qsParams.toString()}`);
+  qs("#twin-features").textContent = JSON.stringify(features.features || [], null, 2);
+  qs("#twin-insights").innerHTML = (insights.insights || [])
+    .map(
+      (ins) =>
+        `<div class="card"><strong>${ins.message}</strong><pre>${JSON.stringify(
+          ins.sources,
+          null,
+          2
+        )}</pre></div>`
+    )
+    .join("");
+  qs("#twin-recommendations").innerHTML = (recs.recommendations || [])
+    .map(
+      (rec) =>
+        `<div class="card"><strong>${rec.type}</strong><p>${rec.message}</p><button data-rec="${rec.id}">Apply</button><pre>${JSON.stringify(
+          rec.changes,
+          null,
+          2
+        )}</pre></div>`
+    )
+    .join("");
+  qsAll("[data-rec]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const rec = (recs.recommendations || []).find((r) => r.id === btn.dataset.rec);
+      if (!rec) return;
+      const plan = await api("/airlock/plan", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          created_by: "agent_smith",
+          action_type: "APPLY_RECOMMENDATION",
+          purpose: "apply twin recommendation",
+          scopes: ["policy.apply"],
+          retention: "1d",
+          confidence: 0.9,
+          target: { kind: "policy" },
+          payload: { recommendation_id: rec.id, changes: rec.changes },
+          capability_id: "policy.apply",
+          consent_id: consentId,
+        }),
+      });
+      qs("#twin-build-result").textContent = JSON.stringify(plan, null, 2);
+    });
+  });
+}
 async function refreshAirlock() {
   const data = await api("/airlock/plans");
   const plans = data.plans || [];
@@ -427,6 +481,27 @@ qs("#reputation-reset").addEventListener("click", async () => {
   qs("#reputation-detail").textContent = "";
   refreshReputation();
 });
+qs("#twin-build").addEventListener("click", async () => {
+  const consentId = qs("#twin-consent-id").value.trim();
+  const subjectId = qs("#twin-subject").value.trim() || "miami";
+  const windowDays = parseInt(qs("#twin-window").value || "30", 10);
+  const exclusions = qs("#twin-exclusions")
+    .value.split(",")
+    .map((v) => v.trim())
+    .filter(Boolean);
+  const result = await api("/twin/build", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      consent_id: consentId,
+      subject_id: subjectId,
+      window_days: windowDays,
+      exclusions,
+    }),
+  });
+  qs("#twin-build-result").textContent = JSON.stringify(result, null, 2);
+  refreshTwin();
+});
 
 refreshStatus();
 refreshAudit();
@@ -438,3 +513,4 @@ refreshAirlock();
 refreshSessions();
 refreshPolicyPack();
 refreshReputation();
+refreshTwin();

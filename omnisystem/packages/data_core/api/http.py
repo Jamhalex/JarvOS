@@ -14,7 +14,7 @@ from omnisystem.packages.core.airlock.engine import (
 )
 from omnisystem.packages.core.airlock.store import get_plan
 from omnisystem.packages.core.connectors.http import redact_body, redact_headers
-from omnisystem.packages.core.consent_audit import revoke_consent
+from omnisystem.packages.core.consent_audit import get_consent, is_consent_valid, log_audit, revoke_consent
 from omnisystem.packages.core.dsar.store import get_case, list_cases
 from omnisystem.packages.core.policy.allowlist import is_allowed
 from omnisystem.packages.core.identity.session_vault import (
@@ -29,6 +29,9 @@ from omnisystem.packages.core.policy.packs.loader import (
     set_active_pack,
 )
 from omnisystem.packages.core.reputation.store import delete_site, get_site, list_sites, upsert_site
+from omnisystem.packages.core.policy.recommendations import generate_recommendations
+from omnisystem.packages.data_core.derived.store import list_features
+from omnisystem.packages.jarvos.twin.builder import build_twin
 from omnisystem.packages.jarvos.actions import (
     export_audit_log,
     export_data_core_manifest,
@@ -268,6 +271,97 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 return self._json(404, {"error": "Not found"})
             return self._json(200, {"site": site})
 
+        if parsed.path == "/twin/status":
+            features = list_features()
+            last = features[-1]["computed_at"] if features else None
+            return self._json(200, {"last_built_at": last, "feature_count": len(features)})
+
+        if parsed.path == "/twin/features":
+            qs = parse_qs(parsed.query)
+            consent_id = qs.get("consent_id", [""])[0]
+            if consent_id and not is_consent_valid(consent_id):
+                return self._json(403, {"error": "Invalid consent"})
+            if consent_id:
+                consent = get_consent(consent_id)
+                if "twin.view" not in str(consent.get("scope", "")).lower():
+                    return self._json(403, {"error": "Missing twin.view scope"})
+            subject_id = qs.get("subject_id", [""])[0]
+            features = list_features(subject_id)
+            audit_id = log_audit(
+                what="twin_view",
+                why="Twin features viewed",
+                data_used={"feature_count": len(features)},
+                decision="ALLOW",
+                confidence=1.0,
+            )
+            return self._json(200, {"features": features, "audit_id": audit_id})
+
+        if parsed.path == "/twin/insights":
+            qs = parse_qs(parsed.query)
+            consent_id = qs.get("consent_id", [""])[0]
+            if consent_id and not is_consent_valid(consent_id):
+                return self._json(403, {"error": "Invalid consent"})
+            if consent_id:
+                consent = get_consent(consent_id)
+                if "twin.view" not in str(consent.get("scope", "")).lower():
+                    return self._json(403, {"error": "Missing twin.view scope"})
+            subject_id = qs.get("subject_id", [""])[0]
+            features = list_features(subject_id)
+            insights = []
+            sources = []
+            for feature in features:
+                if feature.get("feature_type") == "ROUTINE":
+                    insights.append(
+                        {
+                            "message": f"Top domains: {feature['value'].get('top_domains')}",
+                            "sources": feature.get("sources") or [],
+                        }
+                    )
+                if feature.get("feature_type") == "TRACKING_SPIKE":
+                    insights.append(
+                        {
+                            "message": "Tracking spike detected in recent activity.",
+                            "sources": feature.get("sources") or [],
+                        }
+                    )
+                if feature.get("feature_type") == "RETENTION_RISK":
+                    insights.append(
+                        {
+                            "message": "Retention risk detected (long retention claims).",
+                            "sources": feature.get("sources") or [],
+                        }
+                    )
+                sources.extend(feature.get("sources") or [])
+            audit_id = log_audit(
+                what="twin_view",
+                why="Twin insights viewed",
+                data_used={"sources": list(set(sources))},
+                decision="ALLOW",
+                confidence=1.0,
+            )
+            return self._json(200, {"insights": insights, "audit_id": audit_id})
+
+        if parsed.path == "/twin/recommendations":
+            qs = parse_qs(parsed.query)
+            consent_id = qs.get("consent_id", [""])[0]
+            if consent_id and not is_consent_valid(consent_id):
+                return self._json(403, {"error": "Invalid consent"})
+            if consent_id:
+                consent = get_consent(consent_id)
+                if "twin.view" not in str(consent.get("scope", "")).lower():
+                    return self._json(403, {"error": "Missing twin.view scope"})
+            subject_id = qs.get("subject_id", [""])[0]
+            features = list_features(subject_id)
+            recs = generate_recommendations(features)
+            audit_id = log_audit(
+                what="twin_view",
+                why="Twin recommendations viewed",
+                data_used={"recommendations": [r.get("type") for r in recs]},
+                decision="ALLOW",
+                confidence=1.0,
+            )
+            return self._json(200, {"recommendations": recs, "audit_id": audit_id})
+
         if parsed.path == "/airlock/plans":
             return self._json(200, list_action_plans())
 
@@ -476,6 +570,47 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 return self._json(400, {"error": "Missing name"})
             pack = set_active_pack(name)
             return self._json(200, {"pack": pack, "diff": diff_from_default(pack)})
+
+        if parsed.path == "/twin/build":
+            length = int(self.headers.get("Content-Length", "0"))
+            raw = self.rfile.read(length)
+            try:
+                data = json.loads(raw.decode("utf-8")) if raw else {}
+            except json.JSONDecodeError:
+                return self._json(400, {"error": "Invalid JSON"})
+            consent_id = str(data.get("consent_id", ""))
+            if not consent_id or not is_consent_valid(consent_id):
+                audit_id = log_audit(
+                    what="twin_build",
+                    why="Missing or invalid consent",
+                    data_used={"consent_id": consent_id},
+                    decision="REFUSE",
+                    confidence=1.0,
+                )
+                return self._json(403, {"error": "Invalid consent", "audit_id": audit_id})
+            consent = get_consent(consent_id)
+            if "twin.build" not in str(consent.get("scope", "")).lower():
+                audit_id = log_audit(
+                    what="twin_build",
+                    why="Missing twin.build scope",
+                    data_used={"consent_id": consent_id},
+                    decision="REFUSE",
+                    confidence=1.0,
+                )
+                return self._json(403, {"error": "Missing twin.build scope", "audit_id": audit_id})
+            subject_id = str(data.get("subject_id", "miami"))
+            window_days = int(data.get("window_days") or 30)
+            exclusions = data.get("exclusions") or None
+            report = build_twin(subject_id, window_days, exclusions)
+            audit_id = log_audit(
+                what="twin_build",
+                why="Twin build completed",
+                data_used={"sources": report.get("sources") or [], "features": [f.get("feature_type") for f in report.get("features") or []]},
+                decision="ALLOW",
+                confidence=1.0,
+            )
+            report["audit_id"] = audit_id
+            return self._json(200, report)
 
         if parsed.path.startswith("/reputation/sites/"):
             domain = parsed.path.split("/")[-1]
