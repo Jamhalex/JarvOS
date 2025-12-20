@@ -1,0 +1,14 @@
+{
+  "event_id": "evt_folder_4",
+  "event_type": "INGEST_FOLDER",
+  "timestamp": "2025-12-19T13:03:00Z",
+  "source": "cli",
+  "purpose": "vault copy",
+  "scope": "vault_copy",
+  "retention": "30d",
+  "confidence": 0.9,
+  "payload": {
+    "path": "omnisystem/tests/fixtures/folders/basic",
+    "mode": "copy"
+  }
+}

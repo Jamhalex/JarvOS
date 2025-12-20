@@ -49,6 +49,15 @@ def main() -> int:
     submit_cookie.add_argument("--confidence", type=float, required=True)
     submit_cookie.add_argument("--source", default="browser")
 
+    submit_folder = sub.add_parser("submit-folder", help="Submit a folder ingest event")
+    submit_folder.add_argument("--path", required=True)
+    submit_folder.add_argument("--mode", choices=["inventory", "copy"], default="inventory")
+    submit_folder.add_argument("--purpose", required=True)
+    submit_folder.add_argument("--scope", required=True)
+    submit_folder.add_argument("--retention", required=True)
+    submit_folder.add_argument("--confidence", type=float, required=True)
+    submit_folder.add_argument("--source", default="cli")
+
     set_profile = sub.add_parser("set-profile", help="Set identity profile fields")
     set_profile.add_argument("--email", action="append", default=[])
     set_profile.add_argument("--domain", action="append", default=[])
@@ -141,6 +150,26 @@ def main() -> int:
             "retention": args.retention,
             "confidence": args.confidence,
             "payload": {"domain": args.domain, "categories": categories},
+        }
+        result = handle_event(event)
+        print(f"decision={result['decision']}")
+        print(f"consent_id={result['consent_id']}")
+        print(f"audit_id={result['audit_id']}")
+        print(f"stored_id={result['stored_id']}")
+        print(f"message={result['message']}")
+        return 0
+
+    if args.cmd == "submit-folder":
+        event = {
+            "event_id": uuid.uuid4().hex,
+            "event_type": "INGEST_FOLDER",
+            "timestamp": datetime.now(timezone.utc).isoformat(),
+            "source": args.source,
+            "purpose": args.purpose,
+            "scope": args.scope,
+            "retention": args.retention,
+            "confidence": args.confidence,
+            "payload": {"path": args.path, "mode": args.mode},
         }
         result = handle_event(event)
         print(f"decision={result['decision']}")

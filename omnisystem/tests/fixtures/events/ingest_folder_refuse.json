@@ -8,6 +8,7 @@
   "retention": "30d",
   "confidence": 0.9,
   "payload": {
-    "path": "omnisystem/tests/fixtures/folders/health"
+    "path": "omnisystem/tests/fixtures/folders/health",
+    "mode": "inventory"
   }
 }

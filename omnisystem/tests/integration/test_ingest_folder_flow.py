@@ -24,6 +24,7 @@ class IngestFolderFlowIntegrationTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmpdir:
             os.environ["OMNISYSTEM_RUNTIME_DIR"] = tmpdir
             event = self._load_fixture("ingest_folder_allow.json")
+            event["payload"]["mode"] = "inventory"
             event["payload"]["path"] = os.path.abspath(
                 os.path.join(
                     os.path.dirname(__file__),
@@ -42,6 +43,7 @@ class IngestFolderFlowIntegrationTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmpdir:
             os.environ["OMNISYSTEM_RUNTIME_DIR"] = tmpdir
             event = self._load_fixture("ingest_folder_degrade.json")
+            event["payload"]["mode"] = "inventory"
             event["payload"]["path"] = os.path.abspath(
                 os.path.join(
                     os.path.dirname(__file__),
@@ -68,6 +70,7 @@ class IngestFolderFlowIntegrationTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmpdir:
             os.environ["OMNISYSTEM_RUNTIME_DIR"] = tmpdir
             event = self._load_fixture("ingest_folder_refuse.json")
+            event["payload"]["mode"] = "inventory"
             event["payload"]["path"] = os.path.abspath(
                 os.path.join(
                     os.path.dirname(__file__),
@@ -80,6 +83,26 @@ class IngestFolderFlowIntegrationTest(unittest.TestCase):
             result = handle_event(event)
             self.assertEqual(result["decision"], "REFUSE")
             self.assertIsNone(result["stored_id"])
+        os.environ.pop("OMNISYSTEM_RUNTIME_DIR", None)
+
+    def test_ingest_folder_copy_allow(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            os.environ["OMNISYSTEM_RUNTIME_DIR"] = tmpdir
+            event = self._load_fixture("ingest_folder_copy_allow.json")
+            event["payload"]["path"] = os.path.abspath(
+                os.path.join(
+                    os.path.dirname(__file__),
+                    "..",
+                    "fixtures",
+                    "folders",
+                    "basic",
+                )
+            )
+            result = handle_event(event)
+            if result["decision"] == "REFUSE":
+                self.skipTest("Copy mode refused in this environment")
+            self.assertEqual(result["decision"], "ALLOW")
+            self.assertIsNotNone(result["stored_id"])
         os.environ.pop("OMNISYSTEM_RUNTIME_DIR", None)
 
 

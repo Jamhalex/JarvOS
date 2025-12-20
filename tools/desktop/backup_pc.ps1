@@ -1,5 +1,6 @@
 Param(
   [string]$Path = $env:USERPROFILE,
+  [string]$Mode = "inventory",
   [double]$Confidence = 0.9,
   [string]$Purpose = "inventory folder",
   [string]$Scope = "general",
@@ -16,7 +17,7 @@ $event = @{
   scope = $Scope
   retention = $Retention
   confidence = $Confidence
-  payload = @{ path = $Path }
+  payload = @{ path = $Path; mode = $Mode }
 }
 
 $tmp = [System.IO.Path]::GetTempFileName()

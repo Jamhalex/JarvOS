@@ -333,7 +333,26 @@ def _summarize_folder(files: list) -> Dict[str, Any]:
 
 def _handle_ingest_folder(e: AgentSmithEvent) -> Dict[str, Any]:
     folder_path = str(e.payload.get("path", ""))
-    inventory = ingest_folder(folder_path, include_hashes=False)
+    mode = str(e.payload.get("mode", "inventory"))
+    include_hashes = bool(e.payload.get("include_hashes", False)) or mode == "copy"
+    try:
+        inventory = ingest_folder(folder_path, mode=mode, include_hashes=include_hashes)
+    except RuntimeError as exc:
+        audit_id = log_audit(
+            what=f"{e.event_type}:{e.event_id}",
+            why=str(exc),
+            data_used={"path": folder_path, "mode": mode},
+            decision="REFUSE",
+            confidence=e.confidence,
+        )
+        return {
+            "status": "ok",
+            "decision": "REFUSE",
+            "consent_id": None,
+            "audit_id": audit_id,
+            "stored_id": None,
+            "message": f"Event {e.event_type} recorded with decision REFUSE.",
+        }
     tags = set()
     for entry in inventory["files"]:
         classification = classify_file(entry["relative_path"], entry)
@@ -359,6 +378,19 @@ def _handle_ingest_folder(e: AgentSmithEvent) -> Dict[str, Any]:
         consent_scope,
     )
     decision = policy["decision"]
+    if mode == "copy":
+        if "vault_copy" not in consent_scope.lower():
+            decision = "REFUSE"
+            policy["reason"] = "Copy mode requires vault_copy consent scope"
+        if e.confidence < 0.8:
+            decision = "REFUSE"
+            policy["reason"] = "Insufficient confidence for copy mode"
+        if tags:
+            for tag in tags:
+                if tag not in consent_scope.lower():
+                    decision = "REFUSE"
+                    policy["reason"] = "Sanctuary tag requires explicit consent scope"
+                    break
 
     record = {
         "record_id": "",
@@ -371,7 +403,7 @@ def _handle_ingest_folder(e: AgentSmithEvent) -> Dict[str, Any]:
         "scope": e.scope,
         "retention": e.retention,
         "confidence": e.confidence,
-        "payload": {"path": folder_path},
+        "payload": {"path": folder_path, "mode": mode},
         "inventory": inventory,
         "sensitivity_tags": sorted(tags),
         "consent_id": consent_id,

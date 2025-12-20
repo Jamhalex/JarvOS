@@ -2,6 +2,7 @@
 set -euo pipefail
 
 PATH_TO_SCAN="${1:-$HOME}"
+MODE="${MODE:-inventory}"
 CONFIDENCE="${CONFIDENCE:-0.9}"
 PURPOSE="${PURPOSE:-inventory folder}"
 SCOPE="${SCOPE:-general}"
@@ -19,7 +20,7 @@ print(json.dumps({
   "scope": "${SCOPE}",
   "retention": "${RETENTION}",
   "confidence": float("${CONFIDENCE}"),
-  "payload": {"path": "${PATH_TO_SCAN}"},
+  "payload": {"path": "${PATH_TO_SCAN}", "mode": "${MODE}"},
 }))
 PY
 )
