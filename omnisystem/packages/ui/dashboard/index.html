@@ -25,6 +25,7 @@
         <button data-tab="reputation">Reputation</button>
         <button data-tab="twin">Twin</button>
         <button data-tab="immune">Immune</button>
+        <button data-tab="memory">Memory</button>
         <button data-tab="core">Core</button>
       </nav>
     </header>
@@ -201,6 +202,37 @@
           <div class="card">
             <h3>Active Protections</h3>
             <pre id="immune-state"></pre>
+          </div>
+        </div>
+      </section>
+
+      <section id="memory" class="panel">
+        <h2>Memory</h2>
+        <div class="card">
+          <h3>Log</h3>
+          <div class="filters">
+            <input id="memory-consent-id" placeholder="consent_id (memory.view)" />
+            <input id="memory-limit" placeholder="limit" />
+            <button id="memory-refresh">Refresh</button>
+          </div>
+          <pre id="memory-log"></pre>
+        </div>
+        <div class="split">
+          <div class="card">
+            <h3>Analyze Timeline</h3>
+            <div class="filters">
+              <input id="memory-analyze-days" placeholder="window days" />
+              <button id="memory-analyze">Analyze</button>
+            </div>
+            <pre id="memory-analysis"></pre>
+          </div>
+          <div class="card">
+            <h3>Reconstruct</h3>
+            <div class="filters">
+              <input id="memory-reconstruct-id" placeholder="memory_id" />
+              <button id="memory-reconstruct">Reconstruct</button>
+            </div>
+            <pre id="memory-reconstruction"></pre>
           </div>
         </div>
       </section>

@@ -49,6 +49,11 @@ from omnisystem.packages.core.immune.store import (
     update_intervention,
 )
 from omnisystem.packages.core.immune.triggers import evaluate_triggers
+from omnisystem.packages.data_core.memory_log.store import (
+    get_memory_entry,
+    list_memory_entries,
+)
+from omnisystem.packages.jarvos.memory.analysis import analyze_timeline, reconstruct_memory
 from omnisystem.packages.jarvos.config import jarvos_mode
 from omnisystem.packages.jarvos.contracts import ActionRequest, QueryRequest
 from omnisystem.packages.jarvos.engine import respond
@@ -353,6 +358,40 @@ class DashboardHandler(BaseHTTPRequestHandler):
             )
             return self._json(200, {"insights": insights, "audit_id": audit_id})
 
+        if parsed.path == "/memory/log":
+            qs = parse_qs(parsed.query)
+            consent_id = qs.get("consent_id", [""])[0]
+            if consent_id and not is_consent_valid(consent_id):
+                return self._json(403, {"error": "Invalid consent"})
+            if consent_id:
+                consent = get_consent(consent_id)
+                if "memory.view" not in str(consent.get("scope", "")).lower():
+                    return self._json(403, {"error": "Missing memory.view scope"})
+            limit = int(qs.get("limit", ["100"])[0])
+            entries = list_memory_entries(limit=limit)
+            audit_id = log_audit(
+                what="memory_view",
+                why="Memory log viewed",
+                data_used={"count": len(entries)},
+                decision="ALLOW",
+                confidence=1.0,
+            )
+            return self._json(200, {"entries": entries, "audit_id": audit_id})
+
+        if parsed.path.startswith("/memory/log/"):
+            memory_id = parsed.path.split("/")[-1]
+            entry = get_memory_entry(memory_id)
+            if not entry:
+                return self._json(404, {"error": "Not found"})
+            audit_id = log_audit(
+                what="memory_view",
+                why="Memory entry viewed",
+                data_used={"memory_id": memory_id},
+                decision="ALLOW",
+                confidence=1.0,
+            )
+            return self._json(200, {"entry": entry, "audit_id": audit_id})
+
         if parsed.path == "/twin/recommendations":
             qs = parse_qs(parsed.query)
             consent_id = qs.get("consent_id", [""])[0]
@@ -634,6 +673,54 @@ class DashboardHandler(BaseHTTPRequestHandler):
             )
             report["audit_id"] = audit_id
             return self._json(200, report)
+
+        if parsed.path == "/memory/analyze":
+            length = int(self.headers.get("Content-Length", "0"))
+            raw = self.rfile.read(length)
+            try:
+                data = json.loads(raw.decode("utf-8")) if raw else {}
+            except json.JSONDecodeError:
+                return self._json(400, {"error": "Invalid JSON"})
+            consent_id = str(data.get("consent_id") or "")
+            if not consent_id or not is_consent_valid(consent_id):
+                return self._json(403, {"error": "Invalid consent"})
+            consent = get_consent(consent_id)
+            if "memory.analyze" not in str(consent.get("scope", "")).lower():
+                return self._json(403, {"error": "Missing memory.analyze scope"})
+            window_days = int(data.get("window_days") or 30)
+            result = analyze_timeline(window_days)
+            audit_id = log_audit(
+                what="memory_analyze",
+                why="Memory timeline analyzed",
+                data_used={"window_days": window_days},
+                decision="ALLOW",
+                confidence=1.0,
+            )
+            return self._json(200, {"analysis": result, "audit_id": audit_id})
+
+        if parsed.path == "/memory/reconstruct":
+            length = int(self.headers.get("Content-Length", "0"))
+            raw = self.rfile.read(length)
+            try:
+                data = json.loads(raw.decode("utf-8")) if raw else {}
+            except json.JSONDecodeError:
+                return self._json(400, {"error": "Invalid JSON"})
+            consent_id = str(data.get("consent_id") or "")
+            if not consent_id or not is_consent_valid(consent_id):
+                return self._json(403, {"error": "Invalid consent"})
+            consent = get_consent(consent_id)
+            if "memory.reconstruct" not in str(consent.get("scope", "")).lower():
+                return self._json(403, {"error": "Missing memory.reconstruct scope"})
+            memory_id = str(data.get("memory_id") or "")
+            result = reconstruct_memory(memory_id)
+            audit_id = log_audit(
+                what="memory_reconstruct",
+                why="Memory reconstructed",
+                data_used={"memory_id": memory_id, "supporting": result.get("supporting_memories")},
+                decision="ALLOW",
+                confidence=1.0,
+            )
+            return self._json(200, {"reconstruction": result, "audit_id": audit_id})
 
         if parsed.path == "/mode":
             length = int(self.headers.get("Content-Length", "0"))

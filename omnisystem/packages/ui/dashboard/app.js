@@ -428,6 +428,13 @@ async function refreshImmune() {
   const state = await api("/immune/state");
   qs("#immune-state").textContent = JSON.stringify(state.state || {}, null, 2);
 }
+
+async function refreshMemory() {
+  const consentId = qs("#memory-consent-id").value.trim();
+  const limit = parseInt(qs("#memory-limit").value || "50", 10);
+  const log = await api(`/memory/log?limit=${limit}&consent_id=${consentId}`);
+  qs("#memory-log").textContent = JSON.stringify(log.entries || [], null, 2);
+}
 qs("#submit-event").addEventListener("click", async () => {
   const raw = qs("#event-json").value.trim();
   if (!raw) return;
@@ -579,6 +586,30 @@ qs("#immune-evaluate").addEventListener("click", async () => {
   qs("#immune-eval-result").textContent = JSON.stringify(result, null, 2);
   refreshImmune();
 });
+qs("#memory-refresh").addEventListener("click", async () => {
+  refreshMemory();
+});
+qs("#memory-analyze").addEventListener("click", async () => {
+  const consentId = qs("#memory-consent-id").value.trim();
+  const days = parseInt(qs("#memory-analyze-days").value || "30", 10);
+  const result = await api("/memory/analyze", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ window_days: days, consent_id: consentId }),
+  });
+  qs("#memory-analysis").textContent = JSON.stringify(result, null, 2);
+});
+qs("#memory-reconstruct").addEventListener("click", async () => {
+  const consentId = qs("#memory-consent-id").value.trim();
+  const memoryId = qs("#memory-reconstruct-id").value.trim();
+  if (!memoryId) return;
+  const result = await api("/memory/reconstruct", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ memory_id: memoryId, consent_id: consentId }),
+  });
+  qs("#memory-reconstruction").textContent = JSON.stringify(result, null, 2);
+});
 
 refreshStatus();
 refreshAudit();
@@ -592,3 +623,4 @@ refreshPolicyPack();
 refreshReputation();
 refreshTwin();
 refreshImmune();
+refreshMemory();

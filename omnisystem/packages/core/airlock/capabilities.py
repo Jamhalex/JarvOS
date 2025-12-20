@@ -103,6 +103,26 @@ CAPABILITIES = {
         "sanctuary_required": False,
         "connector": "system",
     },
+    "memory.analyze": {
+        "capability_id": "memory.analyze",
+        "action_type": "MEMORY_ANALYZE_TIMELINE",
+        "risk_level": "MEDIUM",
+        "required_scopes": ["memory.analyze"],
+        "allowed_roles": ["jarvos", "agent_smith", "user"],
+        "min_confidence_allow": 0.6,
+        "sanctuary_required": False,
+        "connector": "memory",
+    },
+    "memory.reconstruct": {
+        "capability_id": "memory.reconstruct",
+        "action_type": "MEMORY_RECONSTRUCT",
+        "risk_level": "MEDIUM",
+        "required_scopes": ["memory.reconstruct"],
+        "allowed_roles": ["jarvos", "agent_smith", "user"],
+        "min_confidence_allow": 0.7,
+        "sanctuary_required": False,
+        "connector": "memory",
+    },
 }
 
 
