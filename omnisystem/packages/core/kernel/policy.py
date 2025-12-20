@@ -7,8 +7,10 @@ Every action must be approved or denied here.
 
 from datetime import datetime
 
+from omnisystem.packages.core.policy.sensitivity import SENSITIVE_TAGS
 
-SANCTUARY_CATEGORIES = {"health", "finance", "biometric", "child"}
+
+SANCTUARY_CATEGORIES = set(SENSITIVE_TAGS)
 HIGH_STAKES_EVENTS = {
     "IMPORT_TAKEOUT_FOLDER",
     "INGEST_PHONE_BACKUP",
@@ -25,6 +27,8 @@ def _event_categories(event: dict) -> set:
         for item in payload.get("categories") or []:
             categories.add(str(item).lower())
     for tag in payload.get("tags") or []:
+        categories.add(str(tag).lower())
+    for tag in payload.get("sensitivity_tags") or []:
         categories.add(str(tag).lower())
     return categories
 
