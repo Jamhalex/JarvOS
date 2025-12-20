@@ -100,3 +100,106 @@ def evaluate_action(action_request: Dict, actor_role: str = "jarvos") -> Dict:
         confidence=confidence,
     )
     return {"decision": "ALLOW", "reason": "Action allowed", "audit_id": audit_id}
+
+
+def evaluate_airlock_action(
+    plan: Dict,
+    capability: Dict,
+    consent_id: str,
+    actor_role: str,
+    approval_token: str,
+    phase: str,
+) -> Dict:
+    action_type = str(plan.get("action_type", ""))
+    confidence = float(plan.get("confidence") or 0.0)
+    required_scopes = [str(s).lower() for s in capability.get("required_scopes") or []]
+    plan_scopes = [str(s).lower() for s in plan.get("scopes") or []]
+
+    if required_scopes and not all(scope in plan_scopes for scope in required_scopes):
+        audit_id = log_audit(
+            what=f"AIRLOCK:{phase}:{action_type}",
+            why="Missing required scope in plan",
+            data_used={"required_scopes": required_scopes, "plan_scopes": plan_scopes},
+            decision="REFUSE",
+            confidence=confidence,
+        )
+        return {"decision": "REFUSE", "reason": "Missing plan scope", "audit_id": audit_id}
+
+    if not consent_id or not is_consent_valid(consent_id):
+        audit_id = log_audit(
+            what=f"AIRLOCK:{phase}:{action_type}",
+            why="Missing or invalid consent",
+            data_used={"consent_id": consent_id},
+            decision="REFUSE",
+            confidence=confidence,
+        )
+        return {"decision": "REFUSE", "reason": "Missing or invalid consent", "audit_id": audit_id}
+
+    consent = get_consent(consent_id)
+    consent_scope = str(consent.get("scope", "")).lower()
+    if required_scopes and not all(scope in consent_scope for scope in required_scopes):
+        audit_id = log_audit(
+            what=f"AIRLOCK:{phase}:{action_type}",
+            why="Consent scope missing required scopes",
+            data_used={"consent_scope": consent_scope, "required_scopes": required_scopes},
+            decision="REFUSE",
+            confidence=confidence,
+        )
+        return {"decision": "REFUSE", "reason": "Consent scope missing", "audit_id": audit_id}
+
+    allowed_roles = capability.get("allowed_roles") or []
+    if allowed_roles and actor_role not in allowed_roles:
+        audit_id = log_audit(
+            what=f"AIRLOCK:{phase}:{action_type}",
+            why="Actor role not allowed",
+            data_used={"actor_role": actor_role},
+            decision="REFUSE",
+            confidence=confidence,
+        )
+        return {"decision": "REFUSE", "reason": "Role not allowed", "audit_id": audit_id}
+
+    min_confidence = float(capability.get("min_confidence_allow") or 0.0)
+    if confidence < min_confidence:
+        audit_id = log_audit(
+            what=f"AIRLOCK:{phase}:{action_type}",
+            why="Confidence below minimum",
+            data_used={"confidence": confidence, "minimum": min_confidence},
+            decision="REFUSE",
+            confidence=confidence,
+        )
+        return {"decision": "REFUSE", "reason": "Low confidence", "audit_id": audit_id}
+
+    if capability.get("sanctuary_required"):
+        sanctuary_tags = _has_sanctuary_tag(plan.get("payload") or {})
+        if sanctuary_tags and not all(tag in consent_scope for tag in sanctuary_tags):
+            audit_id = log_audit(
+                what=f"AIRLOCK:{phase}:{action_type}",
+                why="Sanctuary tag requires explicit consent scope",
+                data_used={"tags": sanctuary_tags},
+                decision="REFUSE",
+                confidence=confidence,
+            )
+            return {
+                "decision": "REFUSE",
+                "reason": "Sanctuary tag requires explicit consent scope",
+                "audit_id": audit_id,
+            }
+
+    if phase == "approve" and not approval_token:
+        audit_id = log_audit(
+            what=f"AIRLOCK:{phase}:{action_type}",
+            why="Missing approval token",
+            data_used={"plan_id": plan.get("plan_id")},
+            decision="REFUSE",
+            confidence=confidence,
+        )
+        return {"decision": "REFUSE", "reason": "Missing approval token", "audit_id": audit_id}
+
+    audit_id = log_audit(
+        what=f"AIRLOCK:{phase}:{action_type}",
+        why="Airlock gate allowed",
+        data_used={"action_type": action_type, "capability_id": capability.get("capability_id")},
+        decision="ALLOW",
+        confidence=confidence,
+    )
+    return {"decision": "ALLOW", "reason": "Allowed", "audit_id": audit_id}

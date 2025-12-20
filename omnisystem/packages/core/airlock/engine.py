@@ -1,14 +1,24 @@
 from typing import Any, Dict, Optional
 
+from omnisystem.packages.core.airlock.capabilities import (
+    find_capability_for_action,
+    get_capability,
+)
 from omnisystem.packages.core.airlock.store import (
     add_audit_id,
+    add_approval,
+    add_data_core_item,
     create_plan,
     get_plan,
     list_plans,
     set_consent_id,
+    set_execution,
     set_status,
 )
 from omnisystem.packages.core.consent_audit import log_audit
+from omnisystem.packages.core.connectors.email import send_email
+from omnisystem.packages.core.kernel.action_gate import evaluate_airlock_action
+from omnisystem.packages.data_core.store import store_record
 
 
 def create_action_plan(
@@ -23,10 +33,13 @@ def create_action_plan(
     consent_id: str = "",
     capability_id: Optional[str] = None,
 ) -> Dict[str, Any]:
+    capability = get_capability(capability_id) if capability_id else None
+    if capability is None:
+        capability = find_capability_for_action(action_type) or {}
     plan = create_plan(
         created_by=created_by,
         action_type=action_type,
-        capability_id=capability_id or "",
+        capability_id=capability.get("capability_id", capability_id or ""),
         purpose=purpose,
         scopes=scopes,
         retention=retention,
@@ -104,26 +117,21 @@ def approve_action_plan(
         return {"decision": "REFUSE", "audit_id": audit_id, "plan": plan}
     if consent_id:
         plan = set_consent_id(plan_id, consent_id)
-    if not approval_token:
-        audit_id = log_audit(
-            what="AIRLOCK_APPROVE",
-            why="Missing approval token",
-            data_used={"plan_id": plan_id},
-            decision="REFUSE",
-            confidence=float(plan.get("confidence") or 0.0),
-        )
-        add_audit_id(plan_id, audit_id)
-        return {"decision": "REFUSE", "audit_id": audit_id, "plan": plan}
-    updated = set_status(plan_id, "APPROVED")
-    audit_id = log_audit(
-        what="AIRLOCK_APPROVE",
-        why="Plan approved",
-        data_used={"plan_id": plan_id, "actor_role": actor_role},
-        decision="ALLOW",
-        confidence=float(plan.get("confidence") or 0.0),
+    capability = get_capability(plan.get("capability_id", "")) or {}
+    gate = evaluate_airlock_action(
+        plan=plan,
+        capability=capability,
+        consent_id=plan.get("linked", {}).get("consent_id", ""),
+        actor_role=actor_role,
+        approval_token=approval_token,
+        phase="approve",
     )
-    add_audit_id(plan_id, audit_id)
-    return {"decision": "ALLOW", "audit_id": audit_id, "plan": updated}
+    add_audit_id(plan_id, gate["audit_id"])
+    if gate["decision"] != "ALLOW":
+        return {"decision": gate["decision"], "audit_id": gate["audit_id"], "plan": plan}
+    updated = set_status(plan_id, "APPROVED")
+    updated = add_approval(plan_id, actor_role)
+    return {"decision": "ALLOW", "audit_id": gate["audit_id"], "plan": updated}
 
 
 def execute_action_plan(plan_id: str, actor_role: str = "user") -> Dict[str, Any]:
@@ -147,16 +155,75 @@ def execute_action_plan(plan_id: str, actor_role: str = "user") -> Dict[str, Any
         )
         add_audit_id(plan_id, audit_id)
         return {"decision": "REFUSE", "audit_id": audit_id, "plan": plan}
-    audit_id = log_audit(
-        what="AIRLOCK_EXECUTE",
-        why="Connector not available",
-        data_used={"plan_id": plan_id, "action_type": plan.get("action_type")},
-        decision="REFUSE",
-        confidence=float(plan.get("confidence") or 0.0),
+    if not plan.get("approvals"):
+        audit_id = log_audit(
+            what="AIRLOCK_EXECUTE",
+            why="Missing approval",
+            data_used={"plan_id": plan_id},
+            decision="REFUSE",
+            confidence=1.0,
+        )
+        add_audit_id(plan_id, audit_id)
+        return {"decision": "REFUSE", "audit_id": audit_id, "plan": plan}
+
+    capability = get_capability(plan.get("capability_id", "")) or {}
+    gate = evaluate_airlock_action(
+        plan=plan,
+        capability=capability,
+        consent_id=plan.get("linked", {}).get("consent_id", ""),
+        actor_role=actor_role,
+        approval_token="",
+        phase="execute",
     )
-    add_audit_id(plan_id, audit_id)
-    updated = set_status(plan_id, "FAILED")
-    return {"decision": "REFUSE", "audit_id": audit_id, "plan": updated}
+    add_audit_id(plan_id, gate["audit_id"])
+    if gate["decision"] != "ALLOW":
+        return {"decision": gate["decision"], "audit_id": gate["audit_id"], "plan": plan}
+
+    if capability.get("action_type") == "SEND_EMAIL":
+        target = plan.get("target") or {}
+        payload = plan.get("payload") or {}
+        result = send_email(
+            to=str(target.get("to", "")),
+            subject=str(target.get("subject", "")),
+            body_text=str(payload.get("body_text", "")),
+            attachments=payload.get("attachments") or [],
+        )
+    else:
+        audit_id = log_audit(
+            what="AIRLOCK_EXECUTE",
+            why="Missing connector for action",
+            data_used={"plan_id": plan_id, "action_type": plan.get("action_type")},
+            decision="REFUSE",
+            confidence=float(plan.get("confidence") or 0.0),
+        )
+        add_audit_id(plan_id, audit_id)
+        updated = set_status(plan_id, "FAILED")
+        return {"decision": "REFUSE", "audit_id": audit_id, "plan": updated}
+
+    updated = set_execution(plan_id, result=result)
+    updated = set_status(plan_id, "EXECUTED")
+    record = {
+        "record_id": "",
+        "event_id": f"airlock_{plan_id}",
+        "event_type": "AIRLOCK_SEND_EMAIL",
+        "timestamp": updated.get("execution", {}).get("executed_at", ""),
+        "source": plan.get("created_by", ""),
+        "purpose": plan.get("purpose", ""),
+        "scope": ",".join(plan.get("scopes") or []),
+        "retention": plan.get("retention", ""),
+        "confidence": float(plan.get("confidence") or 0.0),
+        "payload": {
+            "plan_id": plan_id,
+            "target": plan.get("target"),
+            "result": result,
+            "capability_id": plan.get("capability_id"),
+        },
+        "consent_id": plan.get("linked", {}).get("consent_id", ""),
+        "audit_id": gate["audit_id"],
+    }
+    record_id = store_record(record)
+    add_data_core_item(plan_id, record_id)
+    return {"decision": "ALLOW", "audit_id": gate["audit_id"], "plan": updated, "record_id": record_id}
 
 
 def cancel_action_plan(plan_id: str) -> Dict[str, Any]:
