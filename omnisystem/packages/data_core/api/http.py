@@ -17,6 +17,12 @@ from omnisystem.packages.core.connectors.http import redact_body, redact_headers
 from omnisystem.packages.core.consent_audit import revoke_consent
 from omnisystem.packages.core.dsar.store import get_case, list_cases
 from omnisystem.packages.core.policy.allowlist import is_allowed
+from omnisystem.packages.core.identity.session_vault import (
+    get_preferences as get_session_preferences,
+    list_sessions,
+    revoke_session,
+    set_preferences as set_session_preferences,
+)
 from omnisystem.packages.jarvos.actions import (
     export_audit_log,
     export_data_core_manifest,
@@ -237,6 +243,11 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 return self._json(404, {"error": "Not found"})
             return self._json(200, {"case": case})
 
+        if parsed.path == "/sessions":
+            return self._json(
+                200, {"sessions": list_sessions(), "preferences": get_session_preferences()}
+            )
+
         if parsed.path == "/airlock/plans":
             return self._json(200, list_action_plans())
 
@@ -423,6 +434,16 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 return self._json(404, {"error": "Consent not found"})
             return self._json(200, {"ok": True, "consent_id": consent_id})
 
+        if parsed.path == "/sessions/preferences":
+            length = int(self.headers.get("Content-Length", "0"))
+            raw = self.rfile.read(length)
+            try:
+                data = json.loads(raw.decode("utf-8")) if raw else {}
+            except json.JSONDecodeError:
+                return self._json(400, {"error": "Invalid JSON"})
+            prefs = set_session_preferences(int(data.get("allow_reuse_minutes") or 0))
+            return self._json(200, {"preferences": prefs})
+
         return self._json(404, {"error": "Not found"})
 
     def do_DELETE(self):
@@ -442,6 +463,10 @@ class DashboardHandler(BaseHTTPRequestHandler):
             entries = [e for e in entries if e.get("entry_id") != entry_id]
             _write_jsonl(os.path.join(_runtime_dir(), "audit.jsonl"), entries)
             return self._json(200, {"ok": True, "entry_id": entry_id})
+        if parsed.path.startswith("/sessions/"):
+            domain = parsed.path.split("/")[-1]
+            revoke_session(domain)
+            return self._json(200, {"ok": True, "domain": domain})
         return self._json(404, {"error": "Not found"})
 
 

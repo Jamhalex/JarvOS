@@ -21,6 +21,7 @@
         <button data-tab="agent">Agent Smith</button>
         <button data-tab="data-core">Data Core</button>
         <button data-tab="airlock">Airlock</button>
+        <button data-tab="sessions">Sessions</button>
         <button data-tab="core">Core</button>
       </nav>
     </header>
@@ -108,6 +109,22 @@
             <h3>Preview</h3>
             <pre id="airlock-preview"></pre>
           </div>
+        </div>
+      </section>
+
+      <section id="sessions" class="panel">
+        <h2>Sessions</h2>
+        <div class="card">
+          <h3>Preferences</h3>
+          <div class="filters">
+            <input id="session-reuse-minutes" placeholder="allow reuse minutes" />
+            <button id="session-save-prefs">Save</button>
+          </div>
+          <pre id="session-prefs-detail"></pre>
+        </div>
+        <div class="card">
+          <h3>Stored Sessions</h3>
+          <div id="session-list"></div>
         </div>
       </section>
 

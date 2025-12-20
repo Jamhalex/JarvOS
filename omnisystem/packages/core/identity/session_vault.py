@@ -107,6 +107,11 @@ def list_sessions() -> List[Dict[str, Any]]:
     return sorted(sessions, key=lambda s: s.get("domain", ""))
 
 
+def get_session_metadata(domain: str) -> Dict[str, Any]:
+    index = _load_index()
+    return index.get("sessions", {}).get(domain, {})
+
+
 def revoke_session(domain: str) -> None:
     index = _load_index()
     index.get("sessions", {}).pop(domain, None)

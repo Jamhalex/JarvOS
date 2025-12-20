@@ -156,6 +156,35 @@ async function refreshDsar() {
   });
 }
 
+async function refreshSessions() {
+  const data = await api("/sessions");
+  const sessions = data.sessions || [];
+  const prefs = data.preferences || {};
+  qs("#session-prefs-detail").textContent = JSON.stringify(prefs, null, 2);
+  qs("#session-reuse-minutes").value = prefs.allow_reuse_minutes || 0;
+  qs("#session-list").innerHTML = sessions
+    .map(
+      (s) => `
+        <div class="card">
+          <strong>${s.domain}</strong>
+          <p>TTL: ${s.ttl_minutes} min</p>
+          <p>Expires: ${s.expires_at}</p>
+          <p>Last used: ${s.last_used}</p>
+          <button data-session-del="${s.domain}">Revoke</button>
+          <pre>${JSON.stringify(s.summary || {}, null, 2)}</pre>
+        </div>
+      `
+    )
+    .join("");
+  qsAll("[data-session-del]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      if (!confirm("Revoke session?")) return;
+      await api(`/sessions/${btn.dataset.sessionDel}`, { method: "DELETE" });
+      refreshSessions();
+    });
+  });
+}
+
 async function refreshAirlock() {
   const data = await api("/airlock/plans");
   const plans = data.plans || [];
@@ -327,6 +356,15 @@ qs("#jarvos-export-manifest").addEventListener("click", async () => {
 qs("#refresh-items").addEventListener("click", refreshItems);
 qs("#audit-search").addEventListener("input", refreshAudit);
 qs("#airlock-refresh").addEventListener("click", refreshAirlock);
+qs("#session-save-prefs").addEventListener("click", async () => {
+  const minutes = parseInt(qs("#session-reuse-minutes").value || "0", 10);
+  const result = await api("/sessions/preferences", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ allow_reuse_minutes: minutes }),
+  });
+  qs("#session-prefs-detail").textContent = JSON.stringify(result.preferences, null, 2);
+});
 
 refreshStatus();
 refreshAudit();
@@ -335,3 +373,4 @@ refreshItems();
 refreshDecisions();
 refreshDsar();
 refreshAirlock();
+refreshSessions();

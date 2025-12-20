@@ -33,6 +33,26 @@ CAPABILITIES = {
         "sanctuary_required": True,
         "connector": "automation",
     },
+    "session.save": {
+        "capability_id": "session.save",
+        "action_type": "SAVE_SESSION",
+        "risk_level": "HIGH",
+        "required_scopes": ["external.session.save"],
+        "allowed_roles": ["jarvos", "agent_smith"],
+        "min_confidence_allow": 0.95,
+        "sanctuary_required": False,
+        "connector": "session",
+    },
+    "session.use": {
+        "capability_id": "session.use",
+        "action_type": "USE_SESSION",
+        "risk_level": "MEDIUM",
+        "required_scopes": ["external.session.use"],
+        "allowed_roles": ["jarvos", "agent_smith"],
+        "min_confidence_allow": 0.8,
+        "sanctuary_required": False,
+        "connector": "session",
+    },
 }
 
 

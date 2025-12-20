@@ -67,7 +67,10 @@ class AirlockAutomationIntegrationTest(unittest.TestCase):
 
             os.environ["OMNISYSTEM_RUNTIME_DIR"] = runtime_dir
             consent_id = create_consent(
-                "automation run", "external.automation.run", "1d", "cli"
+                "automation run",
+                "external.automation.run external.session.save external.session.use",
+                "1d",
+                "cli",
             )
             start_url = f"http://127.0.0.1:{http_port}/index.html"
             flow_spec = {
@@ -91,11 +94,15 @@ class AirlockAutomationIntegrationTest(unittest.TestCase):
                     "created_by": "agent_smith",
                     "action_type": "RUN_AUTOMATION_FLOW",
                     "purpose": "mock automation",
-                    "scopes": ["external.automation.run"],
+                    "scopes": [
+                        "external.automation.run",
+                        "external.session.save",
+                        "external.session.use",
+                    ],
                     "retention": "1d",
                     "confidence": 0.96,
                     "target": {"kind": "automation", "start_url": start_url},
-                    "payload": {"flow_spec": flow_spec},
+                    "payload": {"flow_spec": flow_spec, "manual_confirm": True, "ttl_minutes": 30},
                     "capability_id": "automation.dom_airlock",
                     "consent_id": consent_id,
                 },
@@ -124,6 +131,53 @@ class AirlockAutomationIntegrationTest(unittest.TestCase):
             self.assertEqual(artifact.get("status"), "STOPPED")
             self.assertTrue(artifact.get("snapshots"))
             self.assertTrue(artifact.get("screenshots"))
+            self.assertTrue(artifact.get("session_saved"))
+
+            _request(
+                "POST",
+                "http://127.0.0.1:7813/sessions/preferences",
+                {"allow_reuse_minutes": 30},
+            )
+
+            created2 = _request(
+                "POST",
+                "http://127.0.0.1:7813/airlock/plan",
+                {
+                    "created_by": "agent_smith",
+                    "action_type": "RUN_AUTOMATION_FLOW",
+                    "purpose": "mock automation reuse",
+                    "scopes": ["external.automation.run"],
+                    "retention": "1d",
+                    "confidence": 0.96,
+                    "target": {"kind": "automation", "start_url": start_url},
+                    "payload": {"flow_spec": flow_spec, "manual_confirm": False},
+                    "capability_id": "automation.dom_airlock",
+                    "consent_id": consent_id,
+                },
+            )
+            plan_id2 = created2.get("plan", {}).get("plan_id")
+            _request(
+                "POST",
+                f"http://127.0.0.1:7813/airlock/plan/{plan_id2}/approve",
+                {"approval_token": "APPROVE", "consent_id": consent_id},
+            )
+            executed2 = _request(
+                "POST",
+                f"http://127.0.0.1:7813/airlock/plan/{plan_id2}/execute",
+                {"actor_role": "user"},
+            )
+            self.assertEqual(executed2.get("decision"), "ALLOW")
+            plan2 = _request("GET", f"http://127.0.0.1:7813/airlock/plan/{plan_id2}")
+            linked2 = plan2.get("plan", {}).get("linked", {})
+            record_id2 = (linked2.get("data_core_item_ids") or [None])[0]
+            with open(
+                os.path.join(runtime_dir, "data_core", "items", f"{record_id2}.json"),
+                "r",
+                encoding="utf-8",
+            ) as f:
+                item2 = json.load(f)
+            artifact2 = item2.get("payload", {}).get("artifact", {})
+            self.assertTrue(artifact2.get("session_used"))
         finally:
             httpd.shutdown()
             os.chdir(cwd)
