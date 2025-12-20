@@ -7,8 +7,8 @@ Talks to the local JarvOS API:
 - Provides basic commands: focus start
 
 Usage:
-  python3 clients/jarvos.py focus start --from headset
-  python3 clients/jarvos.py confirm TOKEN --from watch
+  python3 omnisystem/packages/core/clients/jarvos.py focus start --from headset
+  python3 omnisystem/packages/core/clients/jarvos.py confirm TOKEN --from watch
 """
 
 import argparse

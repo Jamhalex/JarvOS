@@ -1,4 +1,4 @@
-# JarvOS Operational Flows
+# Omnisystem Operational Flows
 
 This document shows the main action flows with concrete CLI and HTTP examples.
 
@@ -12,7 +12,7 @@ Steps:
 
 CLI example:
 ```
-./clients/jarvos.py focus start --level 1 --from headset
+./omnisystem/packages/core/clients/jarvos.py focus start --level 1 --from headset
 ```
 
 HTTP example:
@@ -33,8 +33,8 @@ Steps:
 
 CLI example:
 ```
-./clients/jarvos.py focus start --level 2 --from headset --purpose "start focus" --scope focus --retention-seconds 3600
-./clients/jarvos.py confirm <token> --from watch --reason 'ok'
+./omnisystem/packages/core/clients/jarvos.py focus start --level 2 --from headset --purpose "start focus" --scope focus --retention-seconds 3600
+./omnisystem/packages/core/clients/jarvos.py confirm <token> --from watch --reason 'ok'
 ```
 
 HTTP example (request + include results):

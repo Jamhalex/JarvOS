@@ -1,17 +1,20 @@
-# JarvOS
+# Omnisystem
 
-JarvOS is a local-first, voice-first continuity operating system that protects
+Omnisystem = JarvOS + Agent Smith + Data Core. JarvOS (the interface/execution layer)
+is inactive until Agent Smith + Data Core work is complete.
+
+Omnisystem is a local-first, voice-first continuity operating system that protects
 a user's health, attention, agency, and execution across devices. It is built
 as a governed action execution system: clients request actions, the kernel
 enforces policy and consent, and every decision is auditable.
 
-## What JarvOS Is
-JarvOS is designed around one core idea: sensitive actions should require
+## What Omnisystem Is
+Omnisystem is designed around one core idea: sensitive actions should require
 confirmation from a separate, trusted channel before execution. This creates
 an enforceable, multi-device security boundary.
 
 If you are looking for the concrete MVP scope and demo flow, see:
-- `docs/MVP.md`
+- `omnisystem/docs/MVP.md`
 
 ## Core Principles
 - One brain, many terminals
@@ -21,7 +24,7 @@ If you are looking for the concrete MVP scope and demo flow, see:
 - Auditability (user-owned logs)
 
 ## Architecture at a Glance
-JarvOS is a local-first kernel with a single event bus. Interfaces and clients
+The core is a local-first kernel with a single event bus. Interfaces and clients
 never execute actions directly; they publish events into the bus. The kernel
 enforces policy, privilege escalation, sanctuary state, and audit logging
 before any action is allowed.
@@ -39,19 +42,19 @@ EventBus -> ActionGate -> PolicyEngine
 ```
 
 ## Core Components
-- `kernel/bus.py` (`EventBus`): in-process pub/sub for all events.
-- `kernel/gate.py` (`ActionGate`): central decision point; enforces sanctuary
+- `omnisystem/packages/core/kernel/bus.py` (`EventBus`): in-process pub/sub for all events.
+- `omnisystem/packages/core/kernel/gate.py` (`ActionGate`): central decision point; enforces sanctuary
   mode, channel permissions, privilege escalation, and policy. Always audits.
-- `kernel/policy.py` (`PolicyEngine`): validates action declarations and returns
+- `omnisystem/packages/core/kernel/policy.py` (`PolicyEngine`): validates action declarations and returns
   allow/deny decisions.
-- `kernel/confirm.py` (`ConfirmationManager`): manages confirmation tokens, TTL,
+- `omnisystem/packages/core/kernel/confirm.py` (`ConfirmationManager`): manages confirmation tokens, TTL,
   level-3 consent records, and enforced delay between consent and confirmation.
-- `kernel/consent.py` (`ConsentRegistry`): stores data consent receipts and
+- `omnisystem/packages/core/kernel/consent.py` (`ConsentRegistry`): stores data consent receipts and
   supports revocation.
-- `kernel/schema.py`: validates action payloads for required fields.
-- `interfaces/api/server.py`: HTTP server that exposes the bus (`POST /event`)
+- `omnisystem/packages/core/kernel/schema.py`: validates action payloads for required fields.
+- `omnisystem/packages/core/interfaces/api/server.py`: HTTP server that exposes the bus (`POST /event`)
   and state/audit endpoints (`GET /state`, `GET /audit`, `GET /events`).
-- `clients/jarvos.py`: CLI client for requesting actions and confirmations.
+- `omnisystem/packages/core/clients/jarvos.py`: CLI client for requesting actions and confirmations.
 
 ## Privilege Levels
 Privilege levels describe required friction before execution:
@@ -62,7 +65,7 @@ Privilege levels describe required friction before execution:
 
 ## Channels and Separation of Duties
 Channels define who can request actions and who can confirm or consent.
-Channel permissions live in `kernel/channels.py` and include:
+Channel permissions live in `omnisystem/packages/core/kernel/channels.py` and include:
 - `can_request`: required for privilege >= 2 requests.
 - `can_confirm`: required to confirm or consent.
 
@@ -87,22 +90,22 @@ tokens are pruned automatically.
 ## Quick Start
 Start the API server:
 ```
-python3 interfaces/api/server.py
+python3 omnisystem/packages/core/interfaces/api/server.py
 ```
 
 Grant data consent (for actions that declare data_sources):
 ```
-./clients/jarvos.py consent grant --data-source calendar --action-name FOCUS_START --purpose "start focus" --scope focus --retention-seconds 3600 --from watch
+./omnisystem/packages/core/clients/jarvos.py consent grant --data-source calendar --action-name FOCUS_START --purpose "start focus" --scope focus --retention-seconds 3600 --from watch
 ```
 
 Request a level 2 action (confirmation required):
 ```
-./clients/jarvos.py focus start --level 2 --from headset --purpose "start focus" --scope focus --retention-seconds 3600
+./omnisystem/packages/core/clients/jarvos.py focus start --level 2 --from headset --purpose "start focus" --scope focus --retention-seconds 3600
 ```
 
 Confirm it from a separate channel:
 ```
-./clients/jarvos.py confirm <TOKEN> --from watch --reason "ok"
+./omnisystem/packages/core/clients/jarvos.py confirm <TOKEN> --from watch --reason "ok"
 ```
 
 ## HTTP API
@@ -130,31 +133,34 @@ curl -sS http://127.0.0.1:7777/state
 ## Operational Flows
 The complete step-by-step flows (levels 1, 2, and 3) are documented with CLI
 and HTTP examples in:
-- `docs/FLOWS.md`
+- `omnisystem/docs/FLOWS.md`
 
 ## Testing
 Quick smoke tests are in:
-- `docs/TESTING.md`
+- `omnisystem/docs/TESTING.md`
 
 Unit and integration tests:
 ```
-python3 -m unittest discover -s tests
+python3 -m unittest discover -s omnisystem/packages/core/tests
 ```
 
 ## Project Layout
-- `kernel/`: core kernel logic (bus, gate, policy, confirmation, channels,
+- `omnisystem/packages/core/`: core kernel logic (bus, gate, policy, confirmation, channels,
   audit, state)
-- `interfaces/`: host-facing interfaces (HTTP API server)
-- `clients/`: local clients (CLI)
+- `omnisystem/packages/core/interfaces/`: host-facing interfaces (HTTP API server)
+- `omnisystem/packages/core/clients/`: local clients (CLI)
 - `logs/`: user-owned logs and confirmation store
-- `tests/`: unit and integration tests
-- `docs/`: architecture, flows, MVP, and testing
-- `protocols/`: event and protocol notes
-- `digital_spirituality_extension/`: Chrome Extension MVP (tracking + risk + intervention)
+- `omnisystem/packages/core/tests/`: unit and integration tests
+- `omnisystem/docs/`: architecture, flows, MVP, and testing
+- `omnisystem/packages/core/protocols/`: event and protocol notes
+- `omnisystem/packages/agent_smith/`: Agent Smith (collector/representative)
+- `omnisystem/packages/data_core/`: Data Core (vault/registry)
+- `omnisystem/packages/jarvos/`: JarvOS interface placeholder (inactive)
+- `omnisystem/packages/ui/`: UI surfaces (MVP included)
 - `VERSION`: project version marker
 
 ## Documentation Index
-- `docs/MVP.md` — MVP scope and demonstration flow
-- `docs/ARCHITECTURE.md` — system overview and core components
-- `docs/FLOWS.md` — step-by-step operational flows and examples
-- `docs/TESTING.md` — quick testing checklist and troubleshooting
+- `omnisystem/docs/MVP.md` — MVP scope and demonstration flow
+- `omnisystem/docs/ARCHITECTURE.md` — system overview and core components
+- `omnisystem/docs/FLOWS.md` — step-by-step operational flows and examples
+- `omnisystem/docs/TESTING.md` — quick testing checklist and troubleshooting

@@ -15,9 +15,9 @@ from urllib.parse import urlparse, parse_qs
 import json
 import time
 
-from kernel.bus import EventBus
-from kernel.gate import ActionGate
-from kernel.state import STATE
+from omnisystem.packages.core.kernel.bus import EventBus
+from omnisystem.packages.core.kernel.gate import ActionGate
+from omnisystem.packages.core.kernel.state import STATE
 
 
 # ----------------------------

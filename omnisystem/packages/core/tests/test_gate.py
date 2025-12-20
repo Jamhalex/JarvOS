@@ -2,8 +2,8 @@ import os
 import tempfile
 import unittest
 
-from kernel.bus import EventBus
-from kernel.gate import ActionGate
+from omnisystem.packages.core.kernel.bus import EventBus
+from omnisystem.packages.core.kernel.gate import ActionGate
 
 
 class EventRecorder:

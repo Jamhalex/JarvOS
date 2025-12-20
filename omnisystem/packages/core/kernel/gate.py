@@ -13,14 +13,14 @@ Responsibilities:
 - Always write an audit entry (Law IX)
 """
 
-from kernel.policy import PolicyEngine
-from kernel.audit import write_audit
-from kernel.state import STATE
-from kernel.confirm import ConfirmationManager
-from kernel.consent import ConsentRegistry
-from kernel.schema import validate_action_schema
-from kernel.resonance import ResonanceGate
-from kernel.channels import CHANNELS
+from omnisystem.packages.core.kernel.policy import PolicyEngine
+from omnisystem.packages.core.kernel.audit import write_audit
+from omnisystem.packages.core.kernel.state import STATE
+from omnisystem.packages.core.kernel.confirm import ConfirmationManager
+from omnisystem.packages.core.kernel.consent import ConsentRegistry
+from omnisystem.packages.core.kernel.schema import validate_action_schema
+from omnisystem.packages.core.kernel.resonance import ResonanceGate
+from omnisystem.packages.core.kernel.channels import CHANNELS
 from typing import Optional
 
 class ActionGate:

@@ -16,8 +16,8 @@ Local-only governance core with SQLite, a minimal HTTP API, and a CLI (OmniShell
 python3 app.py
 ```
 
-## Extension sync (local-only)
-With the server running, the Digital Spirituality Guardian extension will POST events to:
+## Agent Smith sync (local-only)
+With the server running, Agent Smith will POST events to:
 `http://127.0.0.1:7331/event`
 
 To verify:
@@ -26,7 +26,7 @@ To verify:
 3. Run: `python3 omnishell.py today` to see domain summaries with `total_ms` and event counts.
 4. Confirm `last_decision_action` is present for domains with decisions.
 
-If core is not running, the extension continues to operate using local heuristics without errors.
+If core is not running, Agent Smith continues to operate using local heuristics without errors.
 
 ## OmniShell (CLI)
 ```
@@ -48,7 +48,7 @@ python3 omnishell.py "import sample_data/example.json"
 ```
 curl -sS -X POST http://127.0.0.1:7331/event \
   -H 'Content-Type: application/json' \
-  -d '{"source":"extension","type":"ATTENTION_PATTERN_DETECTED","domain":"www.youtube.com","payload":{"adLikeCount":12}}'
+  -d '{"source":"agent_smith","type":"ATTENTION_PATTERN_DETECTED","domain":"www.youtube.com","payload":{"adLikeCount":12}}'
 ```
 
 ### GET /summary/today

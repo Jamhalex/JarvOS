@@ -2,7 +2,7 @@ import os
 import tempfile
 import unittest
 
-from kernel.confirm import ConfirmationManager
+from omnisystem.packages.core.kernel.confirm import ConfirmationManager
 
 
 class ConfirmationManagerTestCase(unittest.TestCase):

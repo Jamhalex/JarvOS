@@ -1,7 +1,7 @@
-# JarvOS MVP
+# Omnisystem MVP
 
-## What JarvOS Is (MVP Scope)
-JarvOS is a governed action execution system that enforces who can request
+## What Omnisystem Is (MVP Scope)
+Omnisystem is a governed action execution system that enforces who can request
 an action, who must approve it, and when it is allowed to execute.
 
 The MVP proves one core idea:
@@ -36,7 +36,7 @@ This creates a real, enforceable multi-device security boundary.
 ## MVP Demonstration Flow
 Request a privileged action from one device:
 ```
-./clients/jarvos.py focus start --level 2 --from headset
+./omnisystem/packages/core/clients/jarvos.py focus start --level 2 --from headset
 ```
 
 Output:
@@ -47,7 +47,7 @@ token: <TOKEN>
 
 Confirm the action from a different trusted device:
 ```
-./clients/jarvos.py confirm <TOKEN> --from watch --reason "ok"
+./omnisystem/packages/core/clients/jarvos.py confirm <TOKEN> --from watch --reason "ok"
 ```
 
 Output:
@@ -55,9 +55,9 @@ Output:
 ACTION_EXECUTED
 ```
 
-## Digital Spirituality Guardian (Chrome Extension MVP)
+## Agent Smith (Browser Agent MVP)
 Location:
-`digital_spirituality_extension/`
+`omnisystem/packages/agent_smith/`
 
 What it does:
 - Tracks time by domain in `chrome.storage.local`.
@@ -66,7 +66,7 @@ What it does:
 - Exposes a popup dashboard with time, risk level, and reflection prompt.
 
 Quick test:
-1. Load the extension via `chrome://extensions` → Developer Mode → Load unpacked.
-2. Select `digital_spirituality_extension/`.
+1. Load Agent Smith via `chrome://extensions` → Developer Mode → Load unpacked.
+2. Select `omnisystem/packages/agent_smith/`.
 3. Visit `https://www.youtube.com` and wait 5 seconds for the scan.
-4. Open the extension popup to verify time + alerts + risk level.
+4. Open the Agent Smith popup to verify time + alerts + risk level.

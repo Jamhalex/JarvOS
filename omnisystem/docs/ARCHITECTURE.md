@@ -1,4 +1,6 @@
-# JarvOS Architecture
+# Omnisystem Architecture
+
+Omnisystem = JarvOS + Agent Smith + Data Core.
 
 ## High-level overview
 JarvOS is a local-first kernel with a single event bus. Interfaces and clients never execute actions directly; they publish events into the bus, and the kernel enforces policy, privilege escalation, sanctuary state, and audit logging before any action is allowed.
@@ -10,20 +12,20 @@ Typical flow:
 4. The bus emits an outcome event and the audit log is appended.
 
 ## Folder map
-- `kernel/`: core kernel logic (bus, gate, policy, confirmation, channels, audit, state).
-- `interfaces/`: host-facing interfaces (HTTP API server).
-- `clients/`: local clients (CLI).
+- `omnisystem/packages/core/kernel/`: core kernel logic (bus, gate, policy, confirmation, channels, audit, state).
+- `omnisystem/packages/core/interfaces/`: host-facing interfaces (HTTP API server).
+- `omnisystem/packages/core/clients/`: local clients (CLI).
 - `logs/`: user-owned logs and confirmation store.
-- `docs/`: architecture and other documentation.
-- `protocols/`: event and protocol notes.
+- `omnisystem/docs/`: architecture and other documentation.
+- `omnisystem/packages/core/protocols/`: event and protocol notes.
 
 ## Core components
-- `kernel/bus.py` (`EventBus`): in-process pub/sub. All events flow through this bus; handlers subscribe by event type.
-- `kernel/gate.py` (`ActionGate`): central decision point. Enforces sanctuary mode, channel permissions, privilege escalation, and policy. Publishes outcome events and always writes an audit entry.
-- `kernel/confirm.py` (`ConfirmationManager`): manages confirmation tokens, TTL, level-3 consent records, and enforced delay between consent and confirmation.
-- `kernel/policy.py` (`PolicyEngine`): validates action declarations (e.g., privilege level) and returns allow/deny decisions with reasons.
-- `interfaces/api/server.py`: HTTP server that exposes the bus (`POST /event`) and state/audit read endpoints (`GET /state`, `GET /audit`, `GET /events`). Records recent events in memory.
-- `clients/jarvos.py`: CLI that posts `ACTION_REQUESTED` and `CONFIRMATION_GRANTED` events to the local API.
+- `omnisystem/packages/core/kernel/bus.py` (`EventBus`): in-process pub/sub. All events flow through this bus; handlers subscribe by event type.
+- `omnisystem/packages/core/kernel/gate.py` (`ActionGate`): central decision point. Enforces sanctuary mode, channel permissions, privilege escalation, and policy. Publishes outcome events and always writes an audit entry.
+- `omnisystem/packages/core/kernel/confirm.py` (`ConfirmationManager`): manages confirmation tokens, TTL, level-3 consent records, and enforced delay between consent and confirmation.
+- `omnisystem/packages/core/kernel/policy.py` (`PolicyEngine`): validates action declarations (e.g., privilege level) and returns allow/deny decisions with reasons.
+- `omnisystem/packages/core/interfaces/api/server.py`: HTTP server that exposes the bus (`POST /event`) and state/audit read endpoints (`GET /state`, `GET /audit`, `GET /events`). Records recent events in memory.
+- `omnisystem/packages/core/clients/jarvos.py`: CLI that posts `ACTION_REQUESTED` and `CONFIRMATION_GRANTED` events to the local API.
 
 ## EventBus model
 The EventBus is a simple in-memory pub/sub mechanism. Publishers emit `{type, payload}` events, and subscribers react synchronously. The ActionGate subscribes to security-critical events (`ACTION_REQUESTED`, `SANCTUARY_TOGGLED`, `CONFIRMATION_GRANTED`, `CONSENT_DECLARED`) and publishes outcomes such as:
@@ -59,14 +61,14 @@ Sanctuary mode is a global kernel state that blocks non-essential actions. While
 - High privilege actions (level 2+) are allowed, because they already require explicit confirmation/consent.
 
 ## Channel permissions (`can_request` / `can_confirm`)
-Channels are defined in `kernel/channels.py` with two flags:
+Channels are defined in `omnisystem/packages/core/kernel/channels.py` with two flags:
 - `can_request`: whether the channel can request actions (required for privilege >= 2).
 - `can_confirm`: whether the channel can confirm or consent.
 
 For privilege >= 2, ActionGate rejects actions that omit a channel or come from a channel without the required permission.
 
 ## Audit logging
-Every allow/deny decision and sanctuary toggle writes a line to `logs/audit.log` via `kernel/audit.py`. Audit entries include a UTC timestamp, event type, and payload. Confirmation tokens and consent records are persisted in `logs/confirm_store.json`.
+Every allow/deny decision and sanctuary toggle writes a line to `logs/audit.log` via `omnisystem/packages/core/kernel/audit.py`. Audit entries include a UTC timestamp, event type, and payload. Confirmation tokens and consent records are persisted in `logs/confirm_store.json`.
 
 ## Glossary
 - Action: a request that can affect user data, environment, or external systems.
