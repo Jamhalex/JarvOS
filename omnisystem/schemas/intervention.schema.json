@@ -1,0 +1,27 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Intervention",
+  "type": "object",
+  "properties": {
+    "intervention_id": { "type": "string" },
+    "created_at": { "type": "string" },
+    "subject_id": { "type": "string" },
+    "trigger_type": { "type": "string" },
+    "domain": { "type": "string" },
+    "evidence": { "type": "object" },
+    "suggested_actions": { "type": "array" },
+    "status": { "type": "string" },
+    "expires_at": { "type": "string" },
+    "deletable": { "type": "boolean" }
+  },
+  "required": [
+    "intervention_id",
+    "created_at",
+    "subject_id",
+    "trigger_type",
+    "evidence",
+    "suggested_actions",
+    "status",
+    "deletable"
+  ]
+}
