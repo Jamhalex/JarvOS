@@ -1,6 +1,6 @@
 Param(
   [string]$Path = $env:USERPROFILE,
-  [string]$Mode = "inventory",
+  [string]$Mode = "inventory", # inventory|copy
   [double]$Confidence = 0.9,
   [string]$Purpose = "inventory folder",
   [string]$Scope = "general",

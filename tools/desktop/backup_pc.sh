@@ -2,6 +2,7 @@
 set -euo pipefail
 
 PATH_TO_SCAN="${1:-$HOME}"
+# MODE=inventory|copy
 MODE="${MODE:-inventory}"
 CONFIDENCE="${CONFIDENCE:-0.9}"
 PURPOSE="${PURPOSE:-inventory folder}"
