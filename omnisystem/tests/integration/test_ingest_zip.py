@@ -51,6 +51,8 @@ class IngestZipIntegrationTest(unittest.TestCase):
             files = record.get("files") or []
             self.assertTrue(any(entry.get("name") == "notes.txt" for entry in files))
             self.assertTrue(any(entry.get("name") == "summary.csv" for entry in files))
+            provenance = record.get("provenance") or {}
+            self.assertEqual(provenance.get("event_type"), "INGEST_ZIP")
 
             with open(audit_path, "r", encoding="utf-8") as f:
                 audit_lines = [json.loads(line) for line in f if line.strip()]

@@ -41,6 +41,8 @@ class CookieAcceptedIntegrationTest(unittest.TestCase):
             self.assertEqual(record.get("domain"), "example.com")
             self.assertEqual(record.get("categories"), ["necessary", "analytics"])
             self.assertEqual(record.get("timestamp"), event["timestamp"])
+            provenance = record.get("provenance") or {}
+            self.assertEqual(provenance.get("event_type"), "COOKIE_ACCEPTED")
 
             with open(audit_path, "r", encoding="utf-8") as f:
                 audit_lines = [json.loads(line) for line in f if line.strip()]

@@ -50,6 +50,8 @@ class ImportTakeoutFolderIntegrationTest(unittest.TestCase):
             detected = record.get("detected_sources") or []
             self.assertIn("Google Photos", detected)
             self.assertIn("YouTube", detected)
+            provenance = record.get("provenance") or {}
+            self.assertEqual(provenance.get("event_type"), "IMPORT_TAKEOUT_FOLDER")
 
             files = record.get("files") or []
             with open(audit_path, "r", encoding="utf-8") as f:

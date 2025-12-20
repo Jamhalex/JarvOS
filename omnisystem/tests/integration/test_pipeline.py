@@ -46,6 +46,15 @@ class PipelineIntegrationTest(unittest.TestCase):
                 audit_lines = [json.loads(line) for line in f if line.strip()]
             self.assertTrue(any(a.get("entry_id") == audit_id for a in audit_lines))
 
+            with open(data_item_path, "r", encoding="utf-8") as f:
+                record = json.load(f)
+            provenance = record.get("provenance") or {}
+            self.assertEqual(provenance.get("event_id"), event["event_id"])
+            self.assertEqual(provenance.get("event_type"), event["event_type"])
+            self.assertEqual(provenance.get("source"), event["source"])
+            self.assertEqual(provenance.get("consent_id"), consent_id)
+            self.assertEqual(provenance.get("audit_id"), audit_id)
+
         os.environ.pop("OMNISYSTEM_RUNTIME_DIR", None)
 
 
