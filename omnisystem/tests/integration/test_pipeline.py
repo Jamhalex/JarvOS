@@ -4,6 +4,8 @@ import tempfile
 import unittest
 
 from omnisystem.packages.agent_smith.orchestrator import handle_event
+from omnisystem.packages.core.data_access.data_core import get_record
+from omnisystem.tests.helpers.runtime import init_runtime_security
 
 
 class PipelineIntegrationTest(unittest.TestCase):
@@ -19,6 +21,7 @@ class PipelineIntegrationTest(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as tmpdir:
             os.environ["OMNISYSTEM_RUNTIME_DIR"] = tmpdir
+            init_runtime_security(tmpdir)
 
             with open(fixture_path, "r", encoding="utf-8") as f:
                 event = json.load(f)
@@ -31,7 +34,7 @@ class PipelineIntegrationTest(unittest.TestCase):
             consent_path = os.path.join(tmpdir, "consent.jsonl")
             audit_path = os.path.join(tmpdir, "audit.jsonl")
             data_item_path = os.path.join(
-                tmpdir, "data_core", "items", f"{stored_id}.json"
+                tmpdir, "data_core", "items", f"{stored_id}.json.enc"
             )
 
             self.assertTrue(os.path.exists(consent_path))
@@ -46,8 +49,7 @@ class PipelineIntegrationTest(unittest.TestCase):
                 audit_lines = [json.loads(line) for line in f if line.strip()]
             self.assertTrue(any(a.get("entry_id") == audit_id for a in audit_lines))
 
-            with open(data_item_path, "r", encoding="utf-8") as f:
-                record = json.load(f)
+            record = get_record(stored_id, caller="test")
             provenance = record.get("provenance") or {}
             self.assertEqual(provenance.get("event_id"), event["event_id"])
             self.assertEqual(provenance.get("event_type"), event["event_type"])

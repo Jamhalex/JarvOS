@@ -1,24 +1,12 @@
-import os
 import uuid
 from collections import Counter
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Tuple
 
-from omnisystem.packages.data_core.derived.store import append_features
+from omnisystem.packages.core.data_access.data_core import append_features, list_records
 
 
 SENSITIVE_EXCLUSIONS = {"health", "finance", "child", "biometric"}
-
-
-def _runtime_dir() -> str:
-    return os.environ.get(
-        "OMNISYSTEM_RUNTIME_DIR",
-        os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "..", ".runtime")),
-    )
-
-
-def _items_dir() -> str:
-    return os.path.join(_runtime_dir(), "data_core", "items")
 
 
 def _parse_iso(ts: str) -> datetime:
@@ -40,20 +28,9 @@ def _retention_days(retention: str) -> int:
 
 
 def _load_items(window_days: int) -> List[Dict[str, Any]]:
-    items_dir = _items_dir()
-    if not os.path.exists(items_dir):
-        return []
     cutoff = datetime.now(timezone.utc) - timedelta(days=window_days)
     items = []
-    for name in os.listdir(items_dir):
-        if not name.endswith(".json"):
-            continue
-        path = os.path.join(items_dir, name)
-        try:
-            with open(path, "r", encoding="utf-8") as f:
-                record = __import__("json").load(f)
-        except Exception:
-            continue
+    for record in list_records({}, caller="jarvos_twin"):
         ts = record.get("timestamp") or record.get("provenance", {}).get("ingested_at") or ""
         if ts:
             if _parse_iso(ts) < cutoff:
@@ -174,7 +151,7 @@ def build_twin(subject_id: str, window_days: int = 30, exclusions: List[str] = N
             )
         )
 
-    append_features(features)
+    append_features(features, caller="jarvos_twin")
     insights = []
     for feature in features:
         if feature["feature_type"] == "ROUTINE":

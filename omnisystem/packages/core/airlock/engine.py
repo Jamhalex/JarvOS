@@ -34,7 +34,7 @@ from omnisystem.packages.core.identity.session_vault import (
 )
 from omnisystem.packages.core.immune.state import apply_countermeasure
 from omnisystem.packages.core.immune.store import update_intervention
-from omnisystem.packages.data_core.store import store_record
+from omnisystem.packages.core.data_access.data_core import store_record
 
 
 def create_action_plan(
@@ -395,7 +395,7 @@ def execute_action_plan(plan_id: str, actor_role: str = "user") -> Dict[str, Any
         "consent_id": plan.get("linked", {}).get("consent_id", ""),
         "audit_id": gate["audit_id"],
     }
-    record_id = store_record(record)
+    record_id = store_record(record, caller="core_airlock")
     add_data_core_item(plan_id, record_id)
     return {"decision": "ALLOW", "audit_id": gate["audit_id"], "plan": updated, "record_id": record_id}
 

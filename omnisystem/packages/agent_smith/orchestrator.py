@@ -16,10 +16,9 @@ from omnisystem.packages.agent_smith.interpreters.counter_terms_templates import
 from omnisystem.packages.agent_smith.interpreters.negotiation_plans import generate_opt_out_plan
 from omnisystem.packages.core.reputation.store import add_tos_flags, increment_trackers, upsert_site
 from omnisystem.packages.core.modes.state import get_mode
-from omnisystem.packages.data_core.memory_log.store import append_memory_entry
+from omnisystem.packages.core.data_access.data_core import append_memory_entry, store_record
+from omnisystem.packages.core.data_access.ingestion import ingest_folder
 from omnisystem.packages.core.kernel.policy import evaluate_event
-from omnisystem.packages.data_core.ingestion.ingest_folder import ingest_folder
-from omnisystem.packages.data_core.store import store_record
 
 
 def _inventory_zip(path: str) -> Dict[str, Any]:
@@ -242,9 +241,9 @@ def handle_event(event: Any) -> Dict[str, Any]:
 
     stored_id = None
     if decision == "ALLOW":
-        stored_id = store_record(record)
+        stored_id = store_record(record, caller="agent_smith")
     elif decision == "DEGRADE":
-        stored_id = store_record(_minimize_record(record))
+        stored_id = store_record(_minimize_record(record), caller="agent_smith")
 
     append_memory_entry(
         {
@@ -255,7 +254,8 @@ def handle_event(event: Any) -> Dict[str, Any]:
             "confidence": e.confidence,
             "tags": [e.event_type.lower()],
             "raw_ref": {"event_id": e.event_id},
-        }
+        },
+        caller="agent_smith",
     )
 
     message = f"Event {e.event_type} recorded with decision {decision}."
@@ -409,7 +409,7 @@ def _handle_negotiation_event(e: AgentSmithEvent) -> Dict[str, Any]:
     )
     record["audit_id"] = audit_id
 
-    stored_id = store_record(record)
+    stored_id = store_record(record, caller="agent_smith")
     append_memory_entry(
         {
             "source": "agent_smith",
@@ -419,7 +419,8 @@ def _handle_negotiation_event(e: AgentSmithEvent) -> Dict[str, Any]:
             "confidence": e.confidence,
             "tags": [e.event_type.lower()],
             "raw_ref": {"event_id": e.event_id},
-        }
+        },
+        caller="agent_smith",
     )
     message = f"Event {e.event_type} recorded with decision {decision}."
     if mode == "NANNY":
@@ -448,7 +449,9 @@ def _handle_ingest_folder(e: AgentSmithEvent) -> Dict[str, Any]:
     mode = str(e.payload.get("mode", "inventory"))
     include_hashes = bool(e.payload.get("include_hashes", False)) or mode == "copy"
     try:
-        inventory = ingest_folder(folder_path, mode=mode, include_hashes=include_hashes)
+        inventory = ingest_folder(
+            folder_path, mode=mode, include_hashes=include_hashes, caller="agent_smith"
+        )
     except RuntimeError as exc:
         audit_id = log_audit(
             what=f"{e.event_type}:{e.event_id}",
@@ -547,14 +550,14 @@ def _handle_ingest_folder(e: AgentSmithEvent) -> Dict[str, Any]:
 
     stored_id = None
     if decision == "ALLOW":
-        stored_id = store_record(record)
+        stored_id = store_record(record, caller="agent_smith")
     elif decision == "DEGRADE":
         record["inventory"] = {
             "summary": inventory["summary"],
             "aggregate": _summarize_folder(inventory["files"]),
         }
         record["payload"]["path"] = "<redacted>"
-        stored_id = store_record(record)
+        stored_id = store_record(record, caller="agent_smith")
 
     append_memory_entry(
         {
@@ -565,7 +568,8 @@ def _handle_ingest_folder(e: AgentSmithEvent) -> Dict[str, Any]:
             "confidence": e.confidence,
             "tags": [e.event_type.lower()],
             "raw_ref": {"event_id": e.event_id},
-        }
+        },
+        caller="agent_smith",
     )
 
     message = f"Event {e.event_type} recorded with decision {decision}."

@@ -4,12 +4,14 @@ import unittest
 
 from omnisystem.packages.agent_smith.orchestrator import handle_event
 from omnisystem.packages.core.modes.state import set_mode
+from omnisystem.tests.helpers.runtime import init_runtime_security
 
 
 class ModeBehaviorIntegrationTest(unittest.TestCase):
     def test_nanny_vs_free_event(self):
         with tempfile.TemporaryDirectory() as tmpdir:
             os.environ["OMNISYSTEM_RUNTIME_DIR"] = tmpdir
+            init_runtime_security(tmpdir)
             event = {
                 "event_id": "evt_mode_1",
                 "event_type": "COOKIE_ACCEPTED",

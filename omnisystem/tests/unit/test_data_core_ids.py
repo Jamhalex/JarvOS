@@ -1,9 +1,12 @@
-import json
 import os
 import tempfile
 import unittest
+from base64 import urlsafe_b64decode
 
-from omnisystem.packages.data_core.store import rebuild_manifest, store_record
+from omnisystem.packages.core.data_access.data_core import store_record
+from omnisystem.packages.core.data_access.guard import load_core_access_token
+from omnisystem.packages.data_core import store as data_store
+from omnisystem.tests.helpers.runtime import init_runtime_security
 
 
 class DataCoreIdTest(unittest.TestCase):
@@ -16,6 +19,7 @@ class DataCoreIdTest(unittest.TestCase):
         }
         with tempfile.TemporaryDirectory() as tmpdir:
             os.environ["OMNISYSTEM_RUNTIME_DIR"] = tmpdir
+            init_runtime_security(tmpdir)
             id_one = store_record(record)
             id_two = store_record(record)
             self.assertEqual(id_one, id_two)
@@ -36,6 +40,7 @@ class DataCoreIdTest(unittest.TestCase):
         }
         with tempfile.TemporaryDirectory() as tmpdir:
             os.environ["OMNISYSTEM_RUNTIME_DIR"] = tmpdir
+            init_runtime_security(tmpdir)
             id_one = store_record(record_one)
             id_two = store_record(record_two)
             self.assertNotEqual(id_one, id_two)
@@ -49,13 +54,20 @@ class DataCoreIdTest(unittest.TestCase):
         }
         with tempfile.TemporaryDirectory() as tmpdir:
             os.environ["OMNISYSTEM_RUNTIME_DIR"] = tmpdir
+            init_runtime_security(tmpdir)
             record_id = store_record(record)
-            manifest_path = os.path.join(tmpdir, "data_core", "manifest.jsonl")
+            manifest_path = os.path.join(tmpdir, "data_core", "manifest.jsonl.enc")
             if os.path.exists(manifest_path):
                 os.remove(manifest_path)
-            rebuild_manifest()
+            data_store.rebuild_manifest(access_token=load_core_access_token(), caller="test")
             with open(manifest_path, "r", encoding="utf-8") as f:
-                entries = [json.loads(line) for line in f if line.strip()]
+                entries = []
+                for line in f:
+                    line = line.strip()
+                    if not line:
+                        continue
+                    payload = urlsafe_b64decode(line.encode("utf-8"))
+                    entries.append(data_store._decrypt_json(tmpdir, payload))
             self.assertTrue(any(e.get("record_id") == record_id for e in entries))
         os.environ.pop("OMNISYSTEM_RUNTIME_DIR", None)
 
@@ -67,12 +79,19 @@ class DataCoreIdTest(unittest.TestCase):
         }
         with tempfile.TemporaryDirectory() as tmpdir:
             os.environ["OMNISYSTEM_RUNTIME_DIR"] = tmpdir
+            init_runtime_security(tmpdir)
             record_id = store_record(record)
             index_path = os.path.join(
-                tmpdir, "data_core", "index", "by_type", "COOKIE_ACCEPTED.jsonl"
+                tmpdir, "data_core", "index", "by_type", "COOKIE_ACCEPTED.jsonl.enc"
             )
             with open(index_path, "r", encoding="utf-8") as f:
-                entries = [json.loads(line) for line in f if line.strip()]
+                entries = []
+                for line in f:
+                    line = line.strip()
+                    if not line:
+                        continue
+                    payload = urlsafe_b64decode(line.encode("utf-8"))
+                    entries.append(data_store._decrypt_json(tmpdir, payload))
             self.assertTrue(any(e.get("record_id") == record_id for e in entries))
         os.environ.pop("OMNISYSTEM_RUNTIME_DIR", None)
 

@@ -7,6 +7,7 @@ from omnisystem.packages.agent_smith.interpreters.dsar_templates import generate
 from omnisystem.packages.core.dsar.store import get_case
 from omnisystem.packages.core.dsar.workflow import create_dsar_case, ingest_export
 from omnisystem.packages.core.identity.profile import IdentityProfile, save_profile
+from omnisystem.tests.helpers.runtime import init_runtime_security
 
 
 class DSARWorkflowIntegrationTest(unittest.TestCase):
@@ -26,6 +27,7 @@ class DSARWorkflowIntegrationTest(unittest.TestCase):
     def test_create_without_consent_refuse(self):
         with tempfile.TemporaryDirectory() as tmpdir:
             os.environ["OMNISYSTEM_RUNTIME_DIR"] = tmpdir
+            init_runtime_security(tmpdir)
             profile = IdentityProfile(domains=["example.com"])
             save_profile(profile)
             params = self._load_fixture("dsar_create_no_consent.json")
@@ -47,6 +49,7 @@ class DSARWorkflowIntegrationTest(unittest.TestCase):
     def test_create_low_confidence_refuse(self):
         with tempfile.TemporaryDirectory() as tmpdir:
             os.environ["OMNISYSTEM_RUNTIME_DIR"] = tmpdir
+            init_runtime_security(tmpdir)
             profile = IdentityProfile(domains=["example.com"])
             save_profile(profile)
             params = self._load_fixture("dsar_create_low_conf.json")
@@ -68,6 +71,7 @@ class DSARWorkflowIntegrationTest(unittest.TestCase):
     def test_create_ok_and_template(self):
         with tempfile.TemporaryDirectory() as tmpdir:
             os.environ["OMNISYSTEM_RUNTIME_DIR"] = tmpdir
+            init_runtime_security(tmpdir)
             profile = IdentityProfile(names=["Miami"], emails=["miami@example.com"])
             save_profile(profile)
             params = self._load_fixture("dsar_create_ok.json")
@@ -92,6 +96,7 @@ class DSARWorkflowIntegrationTest(unittest.TestCase):
     def test_ingest_export(self):
         with tempfile.TemporaryDirectory() as tmpdir:
             os.environ["OMNISYSTEM_RUNTIME_DIR"] = tmpdir
+            init_runtime_security(tmpdir)
             profile = IdentityProfile(names=["Miami"], emails=["miami@example.com"])
             save_profile(profile)
             params = self._load_fixture("dsar_create_ok.json")

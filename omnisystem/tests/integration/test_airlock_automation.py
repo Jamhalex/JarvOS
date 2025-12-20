@@ -1,5 +1,6 @@
 import json
 import os
+import ssl
 import threading
 import time
 import unittest
@@ -7,16 +8,18 @@ import urllib.request
 from http.server import SimpleHTTPRequestHandler, HTTPServer
 
 from omnisystem.packages.core.consent_audit import create_consent
+from omnisystem.packages.core.data_access.data_core import get_record
+from omnisystem.tests.helpers.runtime import init_runtime_security
 
 
-def _request(method: str, url: str, payload: dict = None):
+def _request(method: str, url: str, payload: dict = None, context=None):
     data = None
     if payload is not None:
         data = json.dumps(payload).encode("utf-8")
     req = urllib.request.Request(url, data=data, method=method)
     if data is not None:
         req.add_header("Content-Type", "application/json")
-    with urllib.request.urlopen(req, timeout=2) as resp:
+    with urllib.request.urlopen(req, timeout=2, context=context) as resp:
         return json.loads(resp.read().decode("utf-8"))
 
 
@@ -46,6 +49,8 @@ class AirlockAutomationIntegrationTest(unittest.TestCase):
         env = os.environ.copy()
         env["OMNISYSTEM_RUNTIME_DIR"] = runtime_dir
         env["OMNISYSTEM_PORT"] = "7813"
+        init_runtime_security(runtime_dir, with_tls=True)
+        context = ssl._create_unverified_context()
         api_server = None
         try:
             from omnisystem.packages.core.reputation.store import upsert_site
@@ -61,7 +66,7 @@ class AirlockAutomationIntegrationTest(unittest.TestCase):
             ready = False
             for _ in range(20):
                 try:
-                    _request("GET", "http://127.0.0.1:7813/health")
+                    _request("GET", "https://127.0.0.1:7813/health", context=context)
                     ready = True
                     break
                 except Exception:
@@ -93,7 +98,7 @@ class AirlockAutomationIntegrationTest(unittest.TestCase):
             }
             created = _request(
                 "POST",
-                "http://127.0.0.1:7813/airlock/plan",
+                "https://127.0.0.1:7813/airlock/plan",
                 {
                     "created_by": "agent_smith",
                     "action_type": "RUN_AUTOMATION_FLOW",
@@ -110,27 +115,32 @@ class AirlockAutomationIntegrationTest(unittest.TestCase):
                     "capability_id": "automation.dom_airlock",
                     "consent_id": consent_id,
                 },
+                context=context,
             )
             plan_id = created.get("plan", {}).get("plan_id")
             approved = _request(
                 "POST",
-                f"http://127.0.0.1:7813/airlock/plan/{plan_id}/approve",
+                f"https://127.0.0.1:7813/airlock/plan/{plan_id}/approve",
                 {"approval_token": "APPROVE", "consent_id": consent_id},
+                context=context,
             )
             self.assertEqual(approved.get("decision"), "ALLOW")
             executed = _request(
                 "POST",
-                f"http://127.0.0.1:7813/airlock/plan/{plan_id}/execute",
-                {"actor_role": "user"},
+                f"https://127.0.0.1:7813/airlock/plan/{plan_id}/execute",
+                {"actor_role": "agent_smith"},
+                context=context,
             )
             self.assertEqual(executed.get("decision"), "ALLOW")
-            plan = _request("GET", f"http://127.0.0.1:7813/airlock/plan/{plan_id}")
+            plan = _request(
+                "GET",
+                f"https://127.0.0.1:7813/airlock/plan/{plan_id}",
+                context=context,
+            )
             linked = plan.get("plan", {}).get("linked", {})
             record_id = (linked.get("data_core_item_ids") or [None])[0]
             self.assertTrue(record_id)
-            item_path = os.path.join(runtime_dir, "data_core", "items", f"{record_id}.json")
-            with open(item_path, "r", encoding="utf-8") as f:
-                item = json.load(f)
+            item = get_record(record_id, caller="test")
             artifact = item.get("payload", {}).get("artifact", {})
             self.assertEqual(artifact.get("status"), "STOPPED")
             self.assertTrue(artifact.get("snapshots"))
@@ -139,13 +149,14 @@ class AirlockAutomationIntegrationTest(unittest.TestCase):
 
             _request(
                 "POST",
-                "http://127.0.0.1:7813/sessions/preferences",
+                "https://127.0.0.1:7813/sessions/preferences",
                 {"allow_reuse_minutes": 30},
+                context=context,
             )
 
             created2 = _request(
                 "POST",
-                "http://127.0.0.1:7813/airlock/plan",
+                "https://127.0.0.1:7813/airlock/plan",
                 {
                     "created_by": "agent_smith",
                     "action_type": "RUN_AUTOMATION_FLOW",
@@ -158,28 +169,30 @@ class AirlockAutomationIntegrationTest(unittest.TestCase):
                     "capability_id": "automation.dom_airlock",
                     "consent_id": consent_id,
                 },
+                context=context,
             )
             plan_id2 = created2.get("plan", {}).get("plan_id")
             _request(
                 "POST",
-                f"http://127.0.0.1:7813/airlock/plan/{plan_id2}/approve",
+                f"https://127.0.0.1:7813/airlock/plan/{plan_id2}/approve",
                 {"approval_token": "APPROVE", "consent_id": consent_id},
+                context=context,
             )
             executed2 = _request(
                 "POST",
-                f"http://127.0.0.1:7813/airlock/plan/{plan_id2}/execute",
-                {"actor_role": "user"},
+                f"https://127.0.0.1:7813/airlock/plan/{plan_id2}/execute",
+                {"actor_role": "agent_smith"},
+                context=context,
             )
             self.assertEqual(executed2.get("decision"), "ALLOW")
-            plan2 = _request("GET", f"http://127.0.0.1:7813/airlock/plan/{plan_id2}")
+            plan2 = _request(
+                "GET",
+                f"https://127.0.0.1:7813/airlock/plan/{plan_id2}",
+                context=context,
+            )
             linked2 = plan2.get("plan", {}).get("linked", {})
             record_id2 = (linked2.get("data_core_item_ids") or [None])[0]
-            with open(
-                os.path.join(runtime_dir, "data_core", "items", f"{record_id2}.json"),
-                "r",
-                encoding="utf-8",
-            ) as f:
-                item2 = json.load(f)
+            item2 = get_record(record_id2, caller="test")
             artifact2 = item2.get("payload", {}).get("artifact", {})
             self.assertTrue(artifact2.get("session_used"))
         finally:

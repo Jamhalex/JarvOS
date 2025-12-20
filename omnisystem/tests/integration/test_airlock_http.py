@@ -1,20 +1,23 @@
 import json
 import os
+import ssl
 import threading
 import time
 import unittest
 import urllib.request
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
+from omnisystem.packages.core.data_access.data_core import get_record
+from omnisystem.tests.helpers.runtime import init_runtime_security
 
-def _request(method: str, url: str, payload: dict = None):
+def _request(method: str, url: str, payload: dict = None, context=None):
     data = None
     if payload is not None:
         data = json.dumps(payload).encode("utf-8")
     req = urllib.request.Request(url, data=data, method=method)
     if data is not None:
         req.add_header("Content-Type", "application/json")
-    with urllib.request.urlopen(req, timeout=2) as resp:
+    with urllib.request.urlopen(req, timeout=2, context=context) as resp:
         return json.loads(resp.read().decode("utf-8"))
 
 
@@ -54,6 +57,8 @@ class AirlockHttpIntegrationTest(unittest.TestCase):
         env = os.environ.copy()
         env["OMNISYSTEM_RUNTIME_DIR"] = runtime_dir
         env["OMNISYSTEM_PORT"] = "7812"
+        init_runtime_security(runtime_dir, with_tls=True)
+        context = ssl._create_unverified_context()
         api_server = None
         try:
             from omnisystem.packages.core.reputation.store import upsert_site
@@ -69,7 +74,7 @@ class AirlockHttpIntegrationTest(unittest.TestCase):
             ready = False
             for _ in range(20):
                 try:
-                    _request("GET", "http://127.0.0.1:7812/health")
+                    _request("GET", "https://127.0.0.1:7812/health", context=context)
                     ready = True
                     break
                 except Exception:
@@ -99,7 +104,12 @@ class AirlockHttpIntegrationTest(unittest.TestCase):
                 },
                 "capability_id": "http.allowlist",
             }
-            created = _request("POST", "http://127.0.0.1:7812/airlock/plan", plan_payload)
+            created = _request(
+                "POST",
+                "https://127.0.0.1:7812/airlock/plan",
+                plan_payload,
+                context=context,
+            )
             plan_id = created.get("plan", {}).get("plan_id")
 
             from omnisystem.packages.core.consent_audit import create_consent
@@ -108,14 +118,15 @@ class AirlockHttpIntegrationTest(unittest.TestCase):
             consent_id = create_consent("http send", "external.send.http", "1d", "cli")
             approve = _request(
                 "POST",
-                f"http://127.0.0.1:7812/airlock/plan/{plan_id}/approve",
+                f"https://127.0.0.1:7812/airlock/plan/{plan_id}/approve",
                 {"approval_token": "APPROVE"},
+                context=context,
             )
             self.assertEqual(approve.get("decision"), "REFUSE")
 
             blocked_plan = _request(
                 "POST",
-                "http://127.0.0.1:7812/airlock/plan",
+                "https://127.0.0.1:7812/airlock/plan",
                 {
                     "created_by": "agent_smith",
                     "action_type": "SEND_HTTP",
@@ -132,36 +143,42 @@ class AirlockHttpIntegrationTest(unittest.TestCase):
                     "capability_id": "http.allowlist",
                     "consent_id": consent_id,
                 },
+                context=context,
             )
             blocked_id = blocked_plan.get("plan", {}).get("plan_id")
             blocked_approve = _request(
                 "POST",
-                f"http://127.0.0.1:7812/airlock/plan/{blocked_id}/approve",
+                f"https://127.0.0.1:7812/airlock/plan/{blocked_id}/approve",
                 {"approval_token": "APPROVE", "consent_id": consent_id},
+                context=context,
             )
             self.assertEqual(blocked_approve.get("decision"), "REFUSE")
 
             approve_ok = _request(
                 "POST",
-                f"http://127.0.0.1:7812/airlock/plan/{plan_id}/approve",
+                f"https://127.0.0.1:7812/airlock/plan/{plan_id}/approve",
                 {"approval_token": "APPROVE", "consent_id": consent_id},
+                context=context,
             )
             self.assertEqual(approve_ok.get("decision"), "ALLOW")
             executed = _request(
                 "POST",
-                f"http://127.0.0.1:7812/airlock/plan/{plan_id}/execute",
-                {"actor_role": "user"},
+                f"https://127.0.0.1:7812/airlock/plan/{plan_id}/execute",
+                {"actor_role": "agent_smith"},
+                context=context,
             )
             self.assertEqual(executed.get("decision"), "ALLOW")
 
-            plan_detail = _request("GET", f"http://127.0.0.1:7812/airlock/plan/{plan_id}")
+            plan_detail = _request(
+                "GET",
+                f"https://127.0.0.1:7812/airlock/plan/{plan_id}",
+                context=context,
+            )
             linked = plan_detail.get("plan", {}).get("linked", {})
             record_id = (linked.get("data_core_item_ids") or [None])[0]
             self.assertTrue(record_id)
 
-            item_path = os.path.join(runtime_dir, "data_core", "items", f"{record_id}.json")
-            with open(item_path, "r", encoding="utf-8") as f:
-                item = json.load(f)
+            item = get_record(record_id, caller="test")
             artifact = item.get("payload", {}).get("artifact", {})
             request_headers = artifact.get("request", {}).get("headers", {})
             request_body = artifact.get("request", {}).get("body", {})

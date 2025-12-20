@@ -1,5 +1,6 @@
 import json
 import os
+import ssl
 import subprocess
 import time
 import unittest
@@ -7,16 +8,17 @@ import urllib.request
 
 from omnisystem.packages.agent_smith.orchestrator import handle_event
 from omnisystem.packages.core.consent_audit import create_consent
+from omnisystem.tests.helpers.runtime import init_runtime_security
 
 
-def _request(method: str, url: str, payload: dict = None):
+def _request(method: str, url: str, payload: dict = None, context=None):
     data = None
     if payload is not None:
         data = json.dumps(payload).encode("utf-8")
     req = urllib.request.Request(url, data=data, method=method)
     if data is not None:
         req.add_header("Content-Type", "application/json")
-    with urllib.request.urlopen(req, timeout=2) as resp:
+    with urllib.request.urlopen(req, timeout=2, context=context) as resp:
         return json.loads(resp.read().decode("utf-8"))
 
 
@@ -30,6 +32,8 @@ class TwinBuilderIntegrationTest(unittest.TestCase):
         env = os.environ.copy()
         env["OMNISYSTEM_RUNTIME_DIR"] = runtime_dir
         env["OMNISYSTEM_PORT"] = "7814"
+        init_runtime_security(runtime_dir, with_tls=True)
+        context = ssl._create_unverified_context()
         server = subprocess.Popen(
             ["python3", "-m", "omnisystem.packages.data_core.api.http"],
             env=env,
@@ -40,7 +44,7 @@ class TwinBuilderIntegrationTest(unittest.TestCase):
             ready = False
             for _ in range(20):
                 try:
-                    _request("GET", "http://127.0.0.1:7814/health")
+                    _request("GET", "https://127.0.0.1:7814/health", context=context)
                     ready = True
                     break
                 except Exception:
@@ -64,17 +68,20 @@ class TwinBuilderIntegrationTest(unittest.TestCase):
             consent_id = create_consent("twin", "twin.build twin.view", "1d", "cli")
             report = _request(
                 "POST",
-                "http://127.0.0.1:7814/twin/build",
+                "https://127.0.0.1:7814/twin/build",
                 {
                     "consent_id": consent_id,
                     "subject_id": "miami",
                     "window_days": 30,
                     "exclusions": ["health"],
                 },
+                context=context,
             )
             self.assertTrue(report.get("features"))
             features = _request(
-                "GET", f"http://127.0.0.1:7814/twin/features?consent_id={consent_id}"
+                "GET",
+                f"https://127.0.0.1:7814/twin/features?consent_id={consent_id}",
+                context=context,
             )
             self.assertTrue(features.get("features"))
         finally:
@@ -90,6 +97,8 @@ class TwinBuilderIntegrationTest(unittest.TestCase):
         env = os.environ.copy()
         env["OMNISYSTEM_RUNTIME_DIR"] = runtime_dir
         env["OMNISYSTEM_PORT"] = "7815"
+        init_runtime_security(runtime_dir, with_tls=True)
+        context = ssl._create_unverified_context()
         server = subprocess.Popen(
             ["python3", "-m", "omnisystem.packages.data_core.api.http"],
             env=env,
@@ -100,7 +109,7 @@ class TwinBuilderIntegrationTest(unittest.TestCase):
             ready = False
             for _ in range(20):
                 try:
-                    _request("GET", "http://127.0.0.1:7815/health")
+                    _request("GET", "https://127.0.0.1:7815/health", context=context)
                     ready = True
                     break
                 except Exception:
@@ -125,20 +134,25 @@ class TwinBuilderIntegrationTest(unittest.TestCase):
             consent_id = create_consent("twin", "twin.build twin.view policy.apply", "1d", "cli")
             _request(
                 "POST",
-                "http://127.0.0.1:7815/twin/build",
+                "https://127.0.0.1:7815/twin/build",
                 {
                     "consent_id": consent_id,
                     "subject_id": "miami",
                     "window_days": 30,
                     "exclusions": [],
                 },
+                context=context,
             )
-            recs = _request("GET", "http://127.0.0.1:7815/twin/recommendations")
+            recs = _request(
+                "GET",
+                "https://127.0.0.1:7815/twin/recommendations",
+                context=context,
+            )
             self.assertTrue(recs.get("recommendations"))
             rec = recs["recommendations"][0]
             plan = _request(
                 "POST",
-                "http://127.0.0.1:7815/airlock/plan",
+                "https://127.0.0.1:7815/airlock/plan",
                 {
                     "created_by": "agent_smith",
                     "action_type": "APPLY_RECOMMENDATION",
@@ -151,18 +165,21 @@ class TwinBuilderIntegrationTest(unittest.TestCase):
                     "capability_id": "policy.apply",
                     "consent_id": consent_id,
                 },
+                context=context,
             )
             plan_id = plan.get("plan", {}).get("plan_id")
             denied = _request(
                 "POST",
-                f"http://127.0.0.1:7815/airlock/plan/{plan_id}/approve",
+                f"https://127.0.0.1:7815/airlock/plan/{plan_id}/approve",
                 {"approval_token": "", "consent_id": consent_id},
+                context=context,
             )
             self.assertEqual(denied.get("decision"), "REFUSE")
             approved = _request(
                 "POST",
-                f"http://127.0.0.1:7815/airlock/plan/{plan_id}/approve",
+                f"https://127.0.0.1:7815/airlock/plan/{plan_id}/approve",
                 {"approval_token": "APPROVE", "consent_id": consent_id},
+                context=context,
             )
             self.assertEqual(approved.get("decision"), "ALLOW")
         finally:

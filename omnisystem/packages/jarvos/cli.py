@@ -1,8 +1,11 @@
 import argparse
 import json
-import os
-import urllib.request
 
+from omnisystem.packages.core.consent_audit import get_consent, log_audit
+from omnisystem.packages.core.data_access.data_core import list_memory_entries
+from omnisystem.packages.core.kernel.action_gate import evaluate_action
+from omnisystem.packages.core.modes.state import get_mode, set_mode
+from omnisystem.packages.jarvos.memory.analysis import analyze_timeline, reconstruct_memory
 from omnisystem.packages.jarvos.actions import (
     export_audit_log,
     export_data_core_manifest,
@@ -50,60 +53,87 @@ def main() -> int:
 
     args = parser.parse_args()
 
-    def _api_base() -> str:
-        return os.environ.get("OMNISYSTEM_API_URL", "http://127.0.0.1:7788")
-
-    def _request(method: str, path: str, payload: dict = None) -> dict:
-        data = None
-        if payload is not None:
-            data = json.dumps(payload).encode("utf-8")
-        req = urllib.request.Request(f"{_api_base()}{path}", data=data, method=method)
-        if data is not None:
-            req.add_header("Content-Type", "application/json")
-        with urllib.request.urlopen(req, timeout=2) as resp:
-            return json.loads(resp.read().decode("utf-8"))
-
     if args.cmd == "query":
-        result = respond(QueryRequest(query=args.text))
+        result = respond(QueryRequest(query=args.text, context={"source": "agent_smith"}))
         print(json.dumps(result.__dict__, ensure_ascii=True))
         return 0
 
     if args.cmd == "mode":
         if args.mode_cmd == "show":
-            result = _request("GET", "/mode")
-            print(json.dumps(result, ensure_ascii=True, indent=2))
+            print(json.dumps({"mode": get_mode()}, ensure_ascii=True, indent=2))
             return 0
         if args.mode_cmd == "set":
-            result = _request(
-                "POST",
-                "/mode",
-                {"mode": args.mode, "consent_id": args.consent_id, "confidence": 1.0},
+            decision = evaluate_action(
+                {
+                    "action_type": "SET_MODE",
+                    "params": {"mode": args.mode},
+                    "purpose": "set mode",
+                    "scope": "system.mode.set",
+                    "retention": "1d",
+                    "confidence": 1.0,
+                    "consent_id": args.consent_id,
+                },
+                actor_role="user",
             )
-            print(json.dumps(result, ensure_ascii=True, indent=2))
+            if decision["decision"] != "ALLOW":
+                print(json.dumps(decision, ensure_ascii=True, indent=2))
+                return 1
+            set_mode(args.mode, actor="user")
+            print(json.dumps({"ok": True, "mode": args.mode}, ensure_ascii=True, indent=2))
             return 0
 
     if args.cmd == "memory":
+        consent = get_consent(args.consent_id)
+        if "memory" not in str(consent.get("scope", "")).lower():
+            print(json.dumps({"error": "Missing memory scope"}, ensure_ascii=True, indent=2))
+            return 1
         if args.memory_cmd == "log":
-            result = _request(
-                "GET",
-                f"/memory/log?limit={args.limit}&consent_id={args.consent_id}",
+            entries = list_memory_entries(limit=args.limit, caller="jarvos_cli")
+            log_audit(
+                what="memory_view",
+                why="CLI memory log",
+                data_used={"limit": args.limit},
+                decision="ALLOW",
+                confidence=1.0,
             )
-            print(json.dumps(result, ensure_ascii=True, indent=2))
+            print(json.dumps({"entries": entries}, ensure_ascii=True, indent=2))
             return 0
         if args.memory_cmd == "analyze":
-            result = _request(
-                "POST",
-                "/memory/analyze",
-                {"window_days": args.days, "consent_id": args.consent_id},
+            decision = evaluate_action(
+                {
+                    "action_type": "MEMORY_ANALYZE_TIMELINE",
+                    "params": {"window_days": args.days},
+                    "purpose": "memory analysis",
+                    "scope": "memory.analyze",
+                    "retention": "1d",
+                    "confidence": 0.9,
+                    "consent_id": args.consent_id,
+                },
+                actor_role="jarvos",
             )
+            if decision["decision"] == "REFUSE":
+                print(json.dumps(decision, ensure_ascii=True, indent=2))
+                return 1
+            result = analyze_timeline(window_days=args.days)
             print(json.dumps(result, ensure_ascii=True, indent=2))
             return 0
         if args.memory_cmd == "reconstruct":
-            result = _request(
-                "POST",
-                "/memory/reconstruct",
-                {"memory_id": args.memory_id, "consent_id": args.consent_id},
+            decision = evaluate_action(
+                {
+                    "action_type": "MEMORY_RECONSTRUCT",
+                    "params": {"memory_id": args.memory_id},
+                    "purpose": "memory reconstruction",
+                    "scope": "memory.reconstruct",
+                    "retention": "1d",
+                    "confidence": 0.9,
+                    "consent_id": args.consent_id,
+                },
+                actor_role="jarvos",
             )
+            if decision["decision"] == "REFUSE":
+                print(json.dumps(decision, ensure_ascii=True, indent=2))
+                return 1
+            result = reconstruct_memory(args.memory_id)
             print(json.dumps(result, ensure_ascii=True, indent=2))
             return 0
 

@@ -13,6 +13,8 @@ class InsightResponse:
     answer: str
     item_ids: List[str]
     audit_id: str
+    confidence: float
+    uncertainty: str
 
 
 @dataclass

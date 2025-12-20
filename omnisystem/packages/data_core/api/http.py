@@ -1,9 +1,20 @@
 import json
 import os
+import ssl
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from urllib.parse import parse_qs, urlparse
 
 from omnisystem.packages.agent_smith.orchestrator import handle_event
+from omnisystem.packages.core.data_access.audit import delete_audit_entry, list_audit_entries, list_consents
+from omnisystem.packages.core.data_access.data_core import (
+    get_memory_entry,
+    get_record,
+    list_features,
+    list_memory_entries,
+    list_records,
+)
+from omnisystem.packages.core.crypto.crypto import load_required_key
+from omnisystem.packages.core.data_access.guard import load_core_access_token
 from omnisystem.packages.core.airlock.engine import (
     approve_action_plan,
     cancel_action_plan,
@@ -29,11 +40,9 @@ from omnisystem.packages.core.policy.packs.loader import (
     set_active_pack,
 )
 from omnisystem.packages.core.reputation.store import delete_site, get_site, list_sites, upsert_site
-from omnisystem.packages.data_core.store import store_record
 from omnisystem.packages.core.modes.state import get_mode, set_mode
 from omnisystem.packages.core.kernel.action_gate import evaluate_action
 from omnisystem.packages.core.policy.recommendations import generate_recommendations
-from omnisystem.packages.data_core.derived.store import list_features
 from omnisystem.packages.jarvos.twin.builder import build_twin
 from omnisystem.packages.jarvos.actions import (
     export_audit_log,
@@ -49,10 +58,6 @@ from omnisystem.packages.core.immune.store import (
     update_intervention,
 )
 from omnisystem.packages.core.immune.triggers import evaluate_triggers
-from omnisystem.packages.data_core.memory_log.store import (
-    get_memory_entry,
-    list_memory_entries,
-)
 from omnisystem.packages.jarvos.memory.analysis import analyze_timeline, reconstruct_memory
 from omnisystem.packages.jarvos.config import jarvos_mode
 from omnisystem.packages.jarvos.contracts import ActionRequest, QueryRequest
@@ -66,62 +71,18 @@ def _runtime_dir() -> str:
     )
 
 
-def _read_jsonl(path: str) -> list:
-    if not os.path.exists(path):
-        return []
-    entries = []
-    with open(path, "r", encoding="utf-8") as f:
-        for line in f:
-            line = line.strip()
-            if not line:
-                continue
-            try:
-                entries.append(json.loads(line))
-            except json.JSONDecodeError:
-                continue
-    return entries
-
-
-def _write_jsonl(path: str, entries: list) -> None:
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    with open(path, "w", encoding="utf-8") as f:
-        for entry in entries:
-            f.write(json.dumps(entry, ensure_ascii=True) + "\n")
-
-
 def _list_audit() -> list:
-    return _read_jsonl(os.path.join(_runtime_dir(), "audit.jsonl"))
+    return list_audit_entries(caller="core_api")
 
 
 def _list_consents() -> list:
-    entries = _read_jsonl(os.path.join(_runtime_dir(), "consent.jsonl"))
-    latest = {}
-    for entry in entries:
-        consent_id = entry.get("consent_id")
-        if not consent_id:
-            continue
-        latest[consent_id] = {**latest.get(consent_id, {}), **entry}
-    return list(latest.values())
+    return list_consents(caller="core_api")
 
 
 def _list_items(filters: dict) -> list:
-    items_dir = os.path.join(_runtime_dir(), "data_core", "items")
-    if not os.path.exists(items_dir):
-        return []
+    records = list_records(filters, caller="core_api")
     items = []
-    for name in os.listdir(items_dir):
-        if not name.endswith(".json"):
-            continue
-        path = os.path.join(items_dir, name)
-        try:
-            with open(path, "r", encoding="utf-8") as f:
-                record = json.load(f)
-        except json.JSONDecodeError:
-            continue
-        if filters.get("type") and record.get("event_type") != filters["type"]:
-            continue
-        if filters.get("source") and record.get("source") != filters["source"]:
-            continue
+    for record in records:
         items.append(
             {
                 "record_id": record.get("record_id"),
@@ -148,11 +109,7 @@ def _search_items(query: str) -> list:
 
 
 def _get_item(record_id: str) -> dict:
-    path = os.path.join(_runtime_dir(), "data_core", "items", f"{record_id}.json")
-    if not os.path.exists(path):
-        return {}
-    with open(path, "r", encoding="utf-8") as f:
-        return json.load(f)
+    return get_record(record_id, caller="core_api")
 
 
 def _static_root() -> str:
@@ -178,6 +135,30 @@ class DashboardHandler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(data)
 
+    def _require_local(self) -> bool:
+        host = self.client_address[0]
+        if host not in ("127.0.0.1", "::1"):
+            log_audit(
+                what="API_ACCESS",
+                why="Rejected non-localhost connection",
+                data_used={"host": host, "path": self.path},
+                decision="REFUSE",
+                confidence=1.0,
+            )
+            self._json(403, {"error": "Localhost only"})
+            return False
+        if not isinstance(self.request, ssl.SSLSocket):
+            log_audit(
+                what="API_ACCESS",
+                why="Rejected non-TLS connection",
+                data_used={"host": host, "path": self.path},
+                decision="REFUSE",
+                confidence=1.0,
+            )
+            self._json(403, {"error": "TLS required"})
+            return False
+        return True
+
     def _serve_static(self, rel_path: str):
         root = _static_root()
         path = os.path.join(root, rel_path)
@@ -198,6 +179,8 @@ class DashboardHandler(BaseHTTPRequestHandler):
         return self._text(200, body, content_type)
 
     def do_GET(self):
+        if not self._require_local():
+            return
         parsed = urlparse(self.path)
         if parsed.path == "/" or parsed.path.startswith("/ui"):
             rel = parsed.path.lstrip("/") or "index.html"
@@ -289,7 +272,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
             return self._json(200, {"site": site})
 
         if parsed.path == "/twin/status":
-            features = list_features()
+            features = list_features(caller="core_api")
             last = features[-1]["computed_at"] if features else None
             return self._json(200, {"last_built_at": last, "feature_count": len(features)})
 
@@ -303,7 +286,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 if "twin.view" not in str(consent.get("scope", "")).lower():
                     return self._json(403, {"error": "Missing twin.view scope"})
             subject_id = qs.get("subject_id", [""])[0]
-            features = list_features(subject_id)
+            features = list_features(subject_id, caller="core_api")
             audit_id = log_audit(
                 what="twin_view",
                 why="Twin features viewed",
@@ -323,7 +306,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 if "twin.view" not in str(consent.get("scope", "")).lower():
                     return self._json(403, {"error": "Missing twin.view scope"})
             subject_id = qs.get("subject_id", [""])[0]
-            features = list_features(subject_id)
+            features = list_features(subject_id, caller="core_api")
             insights = []
             sources = []
             for feature in features:
@@ -368,7 +351,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 if "memory.view" not in str(consent.get("scope", "")).lower():
                     return self._json(403, {"error": "Missing memory.view scope"})
             limit = int(qs.get("limit", ["100"])[0])
-            entries = list_memory_entries(limit=limit)
+            entries = list_memory_entries(limit=limit, caller="core_api")
             audit_id = log_audit(
                 what="memory_view",
                 why="Memory log viewed",
@@ -380,7 +363,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
 
         if parsed.path.startswith("/memory/log/"):
             memory_id = parsed.path.split("/")[-1]
-            entry = get_memory_entry(memory_id)
+            entry = get_memory_entry(memory_id, caller="core_api")
             if not entry:
                 return self._json(404, {"error": "Not found"})
             audit_id = log_audit(
@@ -402,7 +385,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 if "twin.view" not in str(consent.get("scope", "")).lower():
                     return self._json(403, {"error": "Missing twin.view scope"})
             subject_id = qs.get("subject_id", [""])[0]
-            features = list_features(subject_id)
+            features = list_features(subject_id, caller="core_api")
             recs = generate_recommendations(features)
             audit_id = log_audit(
                 what="twin_view",
@@ -473,6 +456,8 @@ class DashboardHandler(BaseHTTPRequestHandler):
         return self._json(404, {"error": "Not found"})
 
     def do_POST(self):
+        if not self._require_local():
+            return
         parsed = urlparse(self.path)
 
         if parsed.path == "/agent/submit-event":
@@ -493,7 +478,8 @@ class DashboardHandler(BaseHTTPRequestHandler):
             except json.JSONDecodeError:
                 return self._json(400, {"error": "Invalid JSON"})
             query_text = str(data.get("text", ""))
-            response = respond(QueryRequest(query=query_text))
+            source = str(data.get("source", ""))
+            response = respond(QueryRequest(query=query_text, context={"source": source}))
             self.server.jarvos_last_activity = response.audit_id
             return self._json(
                 200,
@@ -501,6 +487,8 @@ class DashboardHandler(BaseHTTPRequestHandler):
                     "answer": response.answer,
                     "used_item_ids": response.item_ids,
                     "audit_id": response.audit_id,
+                    "confidence": response.confidence,
+                    "uncertainty": response.uncertainty,
                 },
             )
 
@@ -754,7 +742,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
             except json.JSONDecodeError:
                 return self._json(400, {"error": "Invalid JSON"})
             subject_id = str(data.get("subject_id") or "miami")
-            features = list_features(subject_id)
+            features = list_features(subject_id, caller="core_api")
             interventions = evaluate_triggers(features, list_sites(), load_active_pack(), subject_id)
             created = []
             for item in interventions:
@@ -875,21 +863,19 @@ class DashboardHandler(BaseHTTPRequestHandler):
         return self._json(404, {"error": "Not found"})
 
     def do_DELETE(self):
+        if not self._require_local():
+            return
         parsed = urlparse(self.path)
         if parsed.path.startswith("/audit/"):
             entry_id = parsed.path.split("/")[-1]
             entries = _list_audit()
-            target = None
-            for entry in entries:
-                if entry.get("entry_id") == entry_id:
-                    target = entry
-                    break
+            target = next((e for e in entries if e.get("entry_id") == entry_id), None)
             if not target:
                 return self._json(404, {"error": "Not found"})
             if not target.get("deletable", False):
                 return self._json(403, {"error": "Not deletable"})
-            entries = [e for e in entries if e.get("entry_id") != entry_id]
-            _write_jsonl(os.path.join(_runtime_dir(), "audit.jsonl"), entries)
+            if not delete_audit_entry(entry_id, caller="core_api"):
+                return self._json(404, {"error": "Not found"})
             return self._json(200, {"ok": True, "entry_id": entry_id})
         if parsed.path.startswith("/sessions/"):
             domain = parsed.path.split("/")[-1]
@@ -905,8 +891,21 @@ class DashboardHandler(BaseHTTPRequestHandler):
 def main():
     host = "127.0.0.1"
     port = int(os.environ.get("OMNISYSTEM_PORT", "7788"))
-    print(f"Omnisystem dashboard API listening on http://{host}:{port}")
-    HTTPServer((host, port), DashboardHandler).serve_forever()
+    load_core_access_token()
+    load_required_key(os.path.join(_runtime_dir(), "keys", "data_core.key"))
+    cert_path = os.path.join(_runtime_dir(), "keys", "omnisystem_tls.crt")
+    key_path = os.path.join(_runtime_dir(), "keys", "omnisystem_tls.key")
+    if not (os.path.exists(cert_path) and os.path.exists(key_path)):
+        raise RuntimeError("TLS cert/key missing in runtime/keys")
+    httpd = HTTPServer((host, port), DashboardHandler)
+    httpd.socket = ssl.wrap_socket(
+        httpd.socket,
+        keyfile=key_path,
+        certfile=cert_path,
+        server_side=True,
+    )
+    print(f"Omnisystem dashboard API listening on https://{host}:{port}")
+    httpd.serve_forever()
 
 
 if __name__ == "__main__":

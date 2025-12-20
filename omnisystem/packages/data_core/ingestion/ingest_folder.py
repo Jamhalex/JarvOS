@@ -7,7 +7,13 @@ from omnisystem.packages.data_core.blob_store import store_blob
 from omnisystem.packages.data_core.utils.hash import sha256_file
 
 
-def ingest_folder(path: str, mode: str = "inventory", include_hashes: bool = False) -> Dict[str, Any]:
+def ingest_folder(
+    path: str,
+    mode: str = "inventory",
+    include_hashes: bool = False,
+    access_token: str = "",
+    caller: str = "core",
+) -> Dict[str, Any]:
     records: List[Dict[str, Any]] = []
     total_bytes = 0
     file_count = 0
@@ -30,7 +36,7 @@ def ingest_folder(path: str, mode: str = "inventory", include_hashes: bool = Fal
             if mode == "copy":
                 if not is_crypto_available():
                     raise RuntimeError("Encryption unavailable for copy mode")
-                blob_id, created = store_blob(file_path)
+                blob_id, created = store_blob(file_path, access_token=access_token, caller=caller)
                 entry["blob_id"] = blob_id
                 entry["blob_created"] = created
             records.append(entry)

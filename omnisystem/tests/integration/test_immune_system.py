@@ -1,22 +1,24 @@
 import json
 import os
+import ssl
 import subprocess
 import time
 import unittest
 import urllib.request
 
 from omnisystem.packages.core.consent_audit import create_consent
-from omnisystem.packages.data_core.derived.store import append_features
+from omnisystem.packages.core.data_access.data_core import append_features
+from omnisystem.tests.helpers.runtime import init_runtime_security
 
 
-def _request(method: str, url: str, payload: dict = None):
+def _request(method: str, url: str, payload: dict = None, context=None):
     data = None
     if payload is not None:
         data = json.dumps(payload).encode("utf-8")
     req = urllib.request.Request(url, data=data, method=method)
     if data is not None:
         req.add_header("Content-Type", "application/json")
-    with urllib.request.urlopen(req, timeout=2) as resp:
+    with urllib.request.urlopen(req, timeout=2, context=context) as resp:
         return json.loads(resp.read().decode("utf-8"))
 
 
@@ -30,6 +32,8 @@ class ImmuneSystemIntegrationTest(unittest.TestCase):
         env = os.environ.copy()
         env["OMNISYSTEM_RUNTIME_DIR"] = runtime_dir
         env["OMNISYSTEM_PORT"] = "7816"
+        init_runtime_security(runtime_dir, with_tls=True)
+        context = ssl._create_unverified_context()
         server = subprocess.Popen(
             ["python3", "-m", "omnisystem.packages.data_core.api.http"],
             env=env,
@@ -40,7 +44,7 @@ class ImmuneSystemIntegrationTest(unittest.TestCase):
             ready = False
             for _ in range(20):
                 try:
-                    _request("GET", "http://127.0.0.1:7816/health")
+                    _request("GET", "https://127.0.0.1:7816/health", context=context)
                     ready = True
                     break
                 except Exception:
@@ -66,8 +70,9 @@ class ImmuneSystemIntegrationTest(unittest.TestCase):
             )
             created = _request(
                 "POST",
-                "http://127.0.0.1:7816/immune/evaluate",
+                "https://127.0.0.1:7816/immune/evaluate",
                 {"subject_id": "miami"},
+                context=context,
             )
             interventions = created.get("interventions") or []
             self.assertTrue(interventions)
@@ -76,29 +81,33 @@ class ImmuneSystemIntegrationTest(unittest.TestCase):
             consent_id = create_consent("immune", "immune.apply", "1d", "cli")
             plan = _request(
                 "POST",
-                f"http://127.0.0.1:7816/immune/interventions/{intervention_id}/apply",
+                f"https://127.0.0.1:7816/immune/interventions/{intervention_id}/apply",
+                context=context,
             )
             plan_id = plan.get("plan", {}).get("plan_id")
             approved = _request(
                 "POST",
-                f"http://127.0.0.1:7816/airlock/plan/{plan_id}/approve",
+                f"https://127.0.0.1:7816/airlock/plan/{plan_id}/approve",
                 {"approval_token": "APPROVE", "consent_id": consent_id},
+                context=context,
             )
             self.assertEqual(approved.get("decision"), "ALLOW")
             executed = _request(
                 "POST",
-                f"http://127.0.0.1:7816/airlock/plan/{plan_id}/execute",
+                f"https://127.0.0.1:7816/airlock/plan/{plan_id}/execute",
                 {"actor_role": "user"},
+                context=context,
             )
             self.assertEqual(executed.get("decision"), "ALLOW")
 
-            state = _request("GET", "http://127.0.0.1:7816/immune/state")
+            state = _request("GET", "https://127.0.0.1:7816/immune/state", context=context)
             self.assertTrue(state.get("state") is not None)
 
             override = _request(
                 "POST",
-                f"http://127.0.0.1:7816/immune/interventions/{intervention_id}/override",
+                f"https://127.0.0.1:7816/immune/interventions/{intervention_id}/override",
                 {"acknowledgement": "user override"},
+                context=context,
             )
             self.assertEqual(override.get("intervention", {}).get("status"), "OVERRIDDEN")
         finally:

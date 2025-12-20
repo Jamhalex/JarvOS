@@ -1,26 +1,23 @@
 import json
-import os
-import urllib.request
 from typing import List
 
 from omnisystem.packages.core.consent_audit import log_audit
-from omnisystem.packages.data_core.memory_log.store import append_memory_entry
+from omnisystem.packages.core.data_access.data_core import append_memory_entry, list_records
+from omnisystem.packages.core.llm.cllm_runtime import build_insight_response
 from omnisystem.packages.jarvos.contracts import InsightResponse, QueryRequest
 
-
-def _api_base() -> str:
-    return os.environ.get("OMNISYSTEM_API_URL", "http://127.0.0.1:7788")
-
-
-def _fetch_items() -> List[dict]:
-    url = f"{_api_base()}/data-core/items"
-    with urllib.request.urlopen(url, timeout=2) as resp:
-        data = json.loads(resp.read().decode("utf-8"))
-    return data.get("items") or []
-
-
 def respond(query_request: QueryRequest) -> InsightResponse:
-    items = _fetch_items()
+    source = (query_request.context or {}).get("source", "")
+    if source != "agent_smith":
+        audit_id = log_audit(
+            what="jarvos_read_query",
+            why="Rejected: input must be routed by Agent Smith",
+            data_used={"source": source},
+            decision="REFUSE",
+            confidence=1.0,
+        )
+        return build_insight_response("", [], audit_id, 0.0)
+    items = list_records({}, caller="jarvos")
     query = query_request.query.lower()
     matched = []
     for item in items:
@@ -29,12 +26,13 @@ def respond(query_request: QueryRequest) -> InsightResponse:
             matched.append(item.get("record_id"))
     matched = [m for m in matched if m]
     answer = f"Found {len(matched)} matching records."
+    confidence = 0.7 if matched else 0.0
     audit_id = log_audit(
         what="jarvos_read_query",
         why=query_request.query,
         data_used={"matched_ids": matched[:10]},
         decision="ALLOW",
-        confidence=1.0,
+        confidence=confidence,
     )
     append_memory_entry(
         {
@@ -42,9 +40,10 @@ def respond(query_request: QueryRequest) -> InsightResponse:
             "type": "QUERY",
             "summary": f"jarvos query: {query_request.query}",
             "references": matched[:10],
-            "confidence": 1.0,
+            "confidence": confidence,
             "tags": ["query"],
             "raw_ref": {"query": query_request.query},
-        }
+        },
+        caller="jarvos",
     )
-    return InsightResponse(answer=answer, item_ids=matched, audit_id=audit_id)
+    return build_insight_response(answer, matched, audit_id, confidence)

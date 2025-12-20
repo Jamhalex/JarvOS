@@ -52,7 +52,14 @@
             <h3>Query</h3>
             <input id="jarvos-query" placeholder="Ask a question" />
             <button id="jarvos-query-btn">Query</button>
-            <pre id="jarvos-query-result"></pre>
+            <div class="meta">
+              <div><strong>Internal Mode:</strong> <span id="jarvos-internal-mode">READ_ONLY</span></div>
+              <div><strong>Audit ID:</strong> <span id="jarvos-audit-id">-</span></div>
+              <div><strong>Memory Sources:</strong> <span id="jarvos-sources">-</span></div>
+              <div><strong>Confidence:</strong> <span id="jarvos-confidence">-</span></div>
+              <div><strong>Uncertainty:</strong> <span id="jarvos-uncertainty">-</span></div>
+            </div>
+            <pre id="jarvos-answer"></pre>
           </div>
           <div class="card">
             <h3>Allowed Actions</h3>

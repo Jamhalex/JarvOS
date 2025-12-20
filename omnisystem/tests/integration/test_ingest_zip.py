@@ -4,6 +4,8 @@ import tempfile
 import unittest
 
 from omnisystem.packages.agent_smith.orchestrator import handle_event
+from omnisystem.packages.core.data_access.data_core import get_record
+from omnisystem.tests.helpers.runtime import init_runtime_security
 
 
 class IngestZipIntegrationTest(unittest.TestCase):
@@ -29,6 +31,7 @@ class IngestZipIntegrationTest(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as tmpdir:
             os.environ["OMNISYSTEM_RUNTIME_DIR"] = tmpdir
+            init_runtime_security(tmpdir)
 
             with open(fixture_path, "r", encoding="utf-8") as f:
                 event = json.load(f)
@@ -39,15 +42,14 @@ class IngestZipIntegrationTest(unittest.TestCase):
             stored_id = result["stored_id"]
 
             record_path = os.path.join(
-                tmpdir, "data_core", "items", f"{stored_id}.json"
+                tmpdir, "data_core", "items", f"{stored_id}.json.enc"
             )
             audit_path = os.path.join(tmpdir, "audit.jsonl")
 
             self.assertTrue(os.path.exists(record_path))
             self.assertTrue(os.path.exists(audit_path))
 
-            with open(record_path, "r", encoding="utf-8") as f:
-                record = json.load(f)
+            record = get_record(stored_id, caller="test")
             files = record.get("files") or []
             self.assertTrue(any(entry.get("name") == "notes.txt" for entry in files))
             self.assertTrue(any(entry.get("name") == "summary.csv" for entry in files))

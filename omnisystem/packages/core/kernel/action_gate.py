@@ -12,6 +12,7 @@ from omnisystem.packages.core.modes.policy import apply_mode_overrides
 
 
 HIGH_STAKES_ACTIONS = {"DELETE_ALL", "EXPORT_ALL_RAW", "TRANSFER_DATA"}
+EXTERNAL_ACTIONS = {"SEND_HTTP", "SEND_EMAIL", "RUN_AUTOMATION_FLOW"}
 
 
 def _has_sanctuary_tag(params: Dict) -> List[str]:
@@ -171,6 +172,16 @@ def evaluate_airlock_action(
             "sanctuary_hit": False,
         }
     )
+
+    if action_type in EXTERNAL_ACTIONS and actor_role != "agent_smith":
+        audit_id = log_audit(
+            what=f"AIRLOCK:{phase}:{action_type}",
+            why="External action must be executed by Agent Smith",
+            data_used={"actor_role": actor_role},
+            decision="REFUSE",
+            confidence=confidence,
+        )
+        return {"decision": "REFUSE", "reason": "External actions require Agent Smith", "audit_id": audit_id}
 
     allowed_caps = set(pack.get("allowed_capabilities") or [])
     if allowed_caps and action_type not in allowed_caps:

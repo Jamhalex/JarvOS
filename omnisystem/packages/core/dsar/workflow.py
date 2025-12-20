@@ -13,7 +13,7 @@ from omnisystem.packages.core.dsar.store import (
 )
 from omnisystem.packages.core.identity.profile import IdentityProfile
 from omnisystem.packages.core.kernel.policy import evaluate_event
-from omnisystem.packages.data_core.store import store_record
+from omnisystem.packages.core.data_access.data_core import store_record
 from omnisystem.packages.core.reputation.store import update_dsar_history
 
 
@@ -164,7 +164,7 @@ def ingest_export(case_id: str, export_path: str, profile: IdentityProfile) -> D
         },
         "owner_claim": _owner_claim_summary(profile),
     }
-    stored_id = store_record(record)
+    stored_id = store_record(record, caller="core_dsar")
     add_artifact(case_id, "EXPORT", export_path)
     case = update_status(case_id, "FULFILLED")
     if case and case.get("controller"):

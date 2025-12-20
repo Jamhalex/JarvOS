@@ -1,10 +1,13 @@
 import copy
 import json
 import os
+from base64 import urlsafe_b64decode, urlsafe_b64encode
 from datetime import datetime, timezone
 from typing import Any, Dict
 
 from omnisystem.packages.core.consent_audit import log_audit
+from omnisystem.packages.core.crypto.crypto import decrypt_bytes, encrypt_bytes, load_required_key
+from omnisystem.packages.core.data_access.guard import require_access
 from omnisystem.packages.data_core.utils.hash import sha256_bytes
 
 
@@ -28,7 +31,15 @@ def _ensure_runtime() -> str:
 
 
 def _manifest_path(runtime_dir: str) -> str:
-    return os.path.join(runtime_dir, "data_core", "manifest.jsonl")
+    return os.path.join(runtime_dir, "data_core", "manifest.jsonl.enc")
+
+
+def _master_key_path(runtime_dir: str) -> str:
+    return os.path.join(runtime_dir, "keys", "data_core.key")
+
+
+def _load_key(runtime_dir: str) -> bytes:
+    return load_required_key(_master_key_path(runtime_dir))
 
 
 def _canonical_json(record: Dict[str, Any]) -> str:
@@ -55,9 +66,7 @@ def _append_manifest(runtime_dir: str, record: Dict[str, Any]) -> None:
         "source": record.get("source"),
         "ingested_at": record.get("provenance", {}).get("ingested_at"),
     }
-    manifest_path = _manifest_path(runtime_dir)
-    with open(manifest_path, "a", encoding="utf-8") as f:
-        f.write(json.dumps(entry, ensure_ascii=True) + "\n")
+    _append_encrypted_jsonl(_manifest_path(runtime_dir), entry, runtime_dir)
 
 
 def _append_index(runtime_dir: str, record: Dict[str, Any]) -> None:
@@ -68,16 +77,42 @@ def _append_index(runtime_dir: str, record: Dict[str, Any]) -> None:
         "ingested_at": record.get("provenance", {}).get("ingested_at"),
     }
     if event_type:
-        path = os.path.join(runtime_dir, "data_core", "index", "by_type", f"{event_type}.jsonl")
-        with open(path, "a", encoding="utf-8") as f:
-            f.write(json.dumps(entry, ensure_ascii=True) + "\n")
+        path = os.path.join(
+            runtime_dir, "data_core", "index", "by_type", f"{event_type}.jsonl.enc"
+        )
+        _append_encrypted_jsonl(path, entry, runtime_dir)
     if source:
-        path = os.path.join(runtime_dir, "data_core", "index", "by_source", f"{source}.jsonl")
-        with open(path, "a", encoding="utf-8") as f:
-            f.write(json.dumps(entry, ensure_ascii=True) + "\n")
+        path = os.path.join(
+            runtime_dir, "data_core", "index", "by_source", f"{source}.jsonl.enc"
+        )
+        _append_encrypted_jsonl(path, entry, runtime_dir)
 
 
-def store_record(record: Dict[str, Any]) -> str:
+def _encrypt_json(runtime_dir: str, obj: Dict[str, Any]) -> bytes:
+    payload = json.dumps(obj, ensure_ascii=True).encode("utf-8")
+    key = _load_key(runtime_dir)
+    return encrypt_bytes(key, payload)
+
+
+def _decrypt_json(runtime_dir: str, payload: bytes) -> Dict[str, Any]:
+    key = _load_key(runtime_dir)
+    plaintext = decrypt_bytes(key, payload)
+    return json.loads(plaintext.decode("utf-8"))
+
+
+def _append_encrypted_jsonl(path: str, entry: Dict[str, Any], runtime_dir: str) -> None:
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    ciphertext = _encrypt_json(runtime_dir, entry)
+    with open(path, "a", encoding="utf-8") as f:
+        f.write(urlsafe_b64encode(ciphertext).decode("utf-8") + "\n")
+
+
+def _item_path(runtime_dir: str, record_id: str) -> str:
+    return os.path.join(runtime_dir, "data_core", "items", f"{record_id}.json.enc")
+
+
+def store_record(record: Dict[str, Any], access_token: str = "", caller: str = "core") -> str:
+    require_access(access_token, "write", "data_core.record", caller, {"event_type": record.get("event_type")})
     runtime_dir = _ensure_runtime()
     record_copy = copy.deepcopy(record)
     record_copy.setdefault("provenance", {})
@@ -92,8 +127,7 @@ def store_record(record: Dict[str, Any]) -> str:
     record_id = _record_id(record_copy)
     record_copy["record_id"] = record_id
 
-    items_dir = os.path.join(runtime_dir, "data_core", "items")
-    record_path = os.path.join(items_dir, f"{record_id}.json")
+    record_path = _item_path(runtime_dir, record_id)
     if os.path.exists(record_path):
         log_audit(
             what=f"DEDUPE:{record_id}",
@@ -106,15 +140,51 @@ def store_record(record: Dict[str, Any]) -> str:
         )
         return record_id
 
-    with open(record_path, "w", encoding="utf-8") as f:
-        json.dump(record_copy, f, ensure_ascii=True, indent=2)
+    encrypted = _encrypt_json(runtime_dir, record_copy)
+    with open(record_path, "wb") as f:
+        f.write(encrypted)
 
     _append_manifest(runtime_dir, record_copy)
     _append_index(runtime_dir, record_copy)
     return record_id
 
 
-def rebuild_manifest() -> None:
+def list_records(filters: Dict[str, Any], access_token: str = "", caller: str = "core") -> list:
+    require_access(access_token, "list", "data_core.records", caller, filters or {})
+    runtime_dir = _ensure_runtime()
+    items_dir = os.path.join(runtime_dir, "data_core", "items")
+    if not os.path.exists(items_dir):
+        return []
+    items = []
+    for name in os.listdir(items_dir):
+        if not name.endswith(".json.enc"):
+            continue
+        path = os.path.join(items_dir, name)
+        try:
+            with open(path, "rb") as f:
+                record = _decrypt_json(runtime_dir, f.read())
+        except Exception:
+            continue
+        if filters.get("type") and record.get("event_type") != filters["type"]:
+            continue
+        if filters.get("source") and record.get("source") != filters["source"]:
+            continue
+        items.append(record)
+    return items
+
+
+def get_record(record_id: str, access_token: str = "", caller: str = "core") -> Dict[str, Any]:
+    require_access(access_token, "read", "data_core.record", caller, {"record_id": record_id})
+    runtime_dir = _ensure_runtime()
+    path = _item_path(runtime_dir, record_id)
+    if not os.path.exists(path):
+        return {}
+    with open(path, "rb") as f:
+        return _decrypt_json(runtime_dir, f.read())
+
+
+def rebuild_manifest(access_token: str = "", caller: str = "core") -> None:
+    require_access(access_token, "write", "data_core.manifest", caller, {})
     runtime_dir = _ensure_runtime()
     items_dir = os.path.join(runtime_dir, "data_core", "items")
     manifest_path = _manifest_path(runtime_dir)
@@ -122,12 +192,12 @@ def rebuild_manifest() -> None:
         os.remove(manifest_path)
 
     for name in sorted(os.listdir(items_dir)):
-        if not name.endswith(".json"):
+        if not name.endswith(".json.enc"):
             continue
         path = os.path.join(items_dir, name)
         try:
-            with open(path, "r", encoding="utf-8") as f:
-                record = json.load(f)
-        except json.JSONDecodeError:
+            with open(path, "rb") as f:
+                record = _decrypt_json(runtime_dir, f.read())
+        except Exception:
             continue
         _append_manifest(runtime_dir, record)

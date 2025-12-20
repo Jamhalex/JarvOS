@@ -5,7 +5,9 @@ import unittest
 import zipfile
 
 from omnisystem.packages.agent_smith.orchestrator import handle_event
+from omnisystem.packages.core.data_access.data_core import get_record
 from omnisystem.packages.core.identity.profile import IdentityProfile, save_profile
+from omnisystem.tests.helpers.runtime import init_runtime_security
 
 
 class OwnerClaimIntegrationTest(unittest.TestCase):
@@ -25,6 +27,7 @@ class OwnerClaimIntegrationTest(unittest.TestCase):
     def test_domain_match_claim(self):
         with tempfile.TemporaryDirectory() as tmpdir:
             os.environ["OMNISYSTEM_RUNTIME_DIR"] = tmpdir
+            init_runtime_security(tmpdir)
             profile = IdentityProfile(domains=["example.com"])
             save_profile(profile)
 
@@ -32,10 +35,9 @@ class OwnerClaimIntegrationTest(unittest.TestCase):
             result = handle_event(event)
 
             record_path = os.path.join(
-                tmpdir, "data_core", "items", f"{result['stored_id']}.json"
+                tmpdir, "data_core", "items", f"{result['stored_id']}.json.enc"
             )
-            with open(record_path, "r", encoding="utf-8") as f:
-                record = json.load(f)
+            record = get_record(result["stored_id"], caller="test")
             claim = record.get("owner_claim") or {}
             self.assertEqual(claim.get("claim_type"), "DOMAIN_MATCH")
             self.assertGreaterEqual(claim.get("confidence", 0.0), 0.8)
@@ -52,6 +54,7 @@ class OwnerClaimIntegrationTest(unittest.TestCase):
     def test_filepath_heuristic_claim(self):
         with tempfile.TemporaryDirectory() as tmpdir:
             os.environ["OMNISYSTEM_RUNTIME_DIR"] = tmpdir
+            init_runtime_security(tmpdir)
             save_profile(IdentityProfile())
 
             event = self._load_fixture("ownership_filepath.json")
@@ -64,10 +67,9 @@ class OwnerClaimIntegrationTest(unittest.TestCase):
             result = handle_event(event)
 
             record_path = os.path.join(
-                tmpdir, "data_core", "items", f"{result['stored_id']}.json"
+                tmpdir, "data_core", "items", f"{result['stored_id']}.json.enc"
             )
-            with open(record_path, "r", encoding="utf-8") as f:
-                record = json.load(f)
+            record = get_record(result["stored_id"], caller="test")
             claim = record.get("owner_claim") or {}
             self.assertEqual(claim.get("claim_type"), "FILEPATH_HEURISTIC")
             self.assertLessEqual(claim.get("confidence", 1.0), 0.6)

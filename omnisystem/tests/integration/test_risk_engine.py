@@ -5,16 +5,18 @@ import unittest
 
 from omnisystem.packages.agent_smith.orchestrator import handle_event
 from omnisystem.packages.core.consent_audit import create_consent
-from omnisystem.packages.core.reputation.store import upsert_site
-from omnisystem.packages.core.policy.preferences import PreferenceProfile, save_preferences
-from omnisystem.packages.data_core.api.http import _read_jsonl
+from omnisystem.packages.core.data_access.audit import list_audit_entries
 from omnisystem.packages.core.kernel.action_gate import evaluate_airlock_action
+from omnisystem.packages.core.policy.preferences import PreferenceProfile, save_preferences
+from omnisystem.packages.core.reputation.store import upsert_site
+from omnisystem.tests.helpers.runtime import init_runtime_security
 
 
 class RiskEngineIntegrationTest(unittest.TestCase):
     def test_unknown_high_stakes_refuse(self):
         with tempfile.TemporaryDirectory() as tmpdir:
             os.environ["OMNISYSTEM_RUNTIME_DIR"] = tmpdir
+            init_runtime_security(tmpdir)
             allowlist_path = os.path.join(tmpdir, "allowlist.json")
             with open(allowlist_path, "w", encoding="utf-8") as f:
                 json.dump(
@@ -43,13 +45,14 @@ class RiskEngineIntegrationTest(unittest.TestCase):
                 phase="approve",
             )
             self.assertEqual(result["decision"], "REFUSE")
-            audit = _read_jsonl(os.path.join(tmpdir, "audit.jsonl"))
+            audit = list_audit_entries(caller="test")
             self.assertTrue(any("risk" in (entry.get("data_used") or {}) for entry in audit))
         os.environ.pop("OMNISYSTEM_RUNTIME_DIR", None)
 
     def test_trusted_low_stakes_allow(self):
         with tempfile.TemporaryDirectory() as tmpdir:
             os.environ["OMNISYSTEM_RUNTIME_DIR"] = tmpdir
+            init_runtime_security(tmpdir)
             upsert_site("example.com", {"trust_tier": "HIGH"})
             prefs = PreferenceProfile(default_decision="ALLOW")
             save_preferences(prefs)
@@ -66,7 +69,7 @@ class RiskEngineIntegrationTest(unittest.TestCase):
             }
             result = handle_event(event)
             self.assertEqual(result["decision"], "ALLOW")
-            audit = _read_jsonl(os.path.join(tmpdir, "audit.jsonl"))
+            audit = list_audit_entries(caller="test")
             self.assertTrue(any("risk" in (entry.get("data_used") or {}) for entry in audit))
         os.environ.pop("OMNISYSTEM_RUNTIME_DIR", None)
 

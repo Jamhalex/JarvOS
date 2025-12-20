@@ -1,19 +1,21 @@
 import json
 import os
+import ssl
 import subprocess
 import time
 import unittest
 import urllib.request
 
+from omnisystem.tests.helpers.runtime import init_runtime_security
 
-def _request(method: str, url: str, payload: dict = None):
+def _request(method: str, url: str, payload: dict = None, context=None):
     data = None
     if payload is not None:
         data = json.dumps(payload).encode("utf-8")
     req = urllib.request.Request(url, data=data, method=method)
     if data is not None:
         req.add_header("Content-Type", "application/json")
-    with urllib.request.urlopen(req, timeout=2) as resp:
+    with urllib.request.urlopen(req, timeout=2, context=context) as resp:
         return json.loads(resp.read().decode("utf-8"))
 
 
@@ -27,6 +29,8 @@ class DashboardApiIntegrationTest(unittest.TestCase):
         env = os.environ.copy()
         env["OMNISYSTEM_RUNTIME_DIR"] = runtime_dir
         env["OMNISYSTEM_PORT"] = "7799"
+        init_runtime_security(runtime_dir, with_tls=True)
+        context = ssl._create_unverified_context()
         server = subprocess.Popen(
             ["python3", "-m", "omnisystem.packages.data_core.api.http"],
             env=env,
@@ -37,7 +41,7 @@ class DashboardApiIntegrationTest(unittest.TestCase):
             ready = False
             for _ in range(20):
                 try:
-                    _request("GET", "http://127.0.0.1:7799/health")
+                    _request("GET", "https://127.0.0.1:7799/health", context=context)
                     ready = True
                     break
                 except Exception:
@@ -57,15 +61,16 @@ class DashboardApiIntegrationTest(unittest.TestCase):
                 event = json.load(f)
             result = _request(
                 "POST",
-                "http://127.0.0.1:7799/agent/submit-event",
+                "https://127.0.0.1:7799/agent/submit-event",
                 event,
+                context=context,
             )
             audit_id = result["audit_id"]
-            audit = _request("GET", "http://127.0.0.1:7799/audit")
+            audit = _request("GET", "https://127.0.0.1:7799/audit", context=context)
             entries = audit.get("entries") or []
             self.assertTrue(any(e.get("entry_id") == audit_id for e in entries))
-            _request("DELETE", f"http://127.0.0.1:7799/audit/{audit_id}")
-            audit_after = _request("GET", "http://127.0.0.1:7799/audit")
+            _request("DELETE", f"https://127.0.0.1:7799/audit/{audit_id}", context=context)
+            audit_after = _request("GET", "https://127.0.0.1:7799/audit", context=context)
             entries_after = audit_after.get("entries") or []
             self.assertFalse(any(e.get("entry_id") == audit_id for e in entries_after))
         finally:

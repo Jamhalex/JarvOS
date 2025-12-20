@@ -27,6 +27,7 @@ function renderStatus(status) {
     <span>JarvOS: ${status.jarvos_mode}</span>
   `;
   qs("#jarvos-mode").textContent = status.jarvos_mode;
+  qs("#jarvos-internal-mode").textContent = status.jarvos_mode;
 }
 
 async function refreshStatus() {
@@ -467,9 +468,14 @@ qs("#jarvos-query-btn").addEventListener("click", async () => {
   const result = await api("/jarvos/query", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ text }),
+    body: JSON.stringify({ text, source: "agent_smith" }),
   });
-  qs("#jarvos-query-result").textContent = JSON.stringify(result, null, 2);
+  qs("#jarvos-answer").textContent = result.answer || "";
+  qs("#jarvos-audit-id").textContent = result.audit_id || "-";
+  qs("#jarvos-sources").textContent = (result.used_item_ids || []).join(", ") || "-";
+  qs("#jarvos-confidence").textContent =
+    result.confidence === undefined ? "-" : String(result.confidence);
+  qs("#jarvos-uncertainty").textContent = result.uncertainty || "-";
   refreshAudit();
   refreshStatus();
 });

@@ -4,6 +4,8 @@ import tempfile
 import unittest
 
 from omnisystem.packages.agent_smith.orchestrator import handle_event
+from omnisystem.packages.core.data_access.data_core import get_record
+from omnisystem.tests.helpers.runtime import init_runtime_security
 
 
 class PolicyGateIntegrationTest(unittest.TestCase):
@@ -23,6 +25,7 @@ class PolicyGateIntegrationTest(unittest.TestCase):
     def test_sanctuary_block(self):
         with tempfile.TemporaryDirectory() as tmpdir:
             os.environ["OMNISYSTEM_RUNTIME_DIR"] = tmpdir
+            init_runtime_security(tmpdir)
             event = self._load_fixture("policy_sanctuary_cookie.json")
             result = handle_event(event)
             self.assertEqual(result["decision"], "REFUSE")
@@ -42,6 +45,7 @@ class PolicyGateIntegrationTest(unittest.TestCase):
     def test_uncertainty_refuse_high_stakes(self):
         with tempfile.TemporaryDirectory() as tmpdir:
             os.environ["OMNISYSTEM_RUNTIME_DIR"] = tmpdir
+            init_runtime_security(tmpdir)
             event = self._load_fixture("policy_takeout_low_conf.json")
             event["payload"]["path"] = os.path.abspath(
                 os.path.join(
@@ -69,16 +73,16 @@ class PolicyGateIntegrationTest(unittest.TestCase):
     def test_degrade_low_confidence(self):
         with tempfile.TemporaryDirectory() as tmpdir:
             os.environ["OMNISYSTEM_RUNTIME_DIR"] = tmpdir
+            init_runtime_security(tmpdir)
             event = self._load_fixture("policy_cookie_low_conf.json")
             result = handle_event(event)
             self.assertEqual(result["decision"], "DEGRADE")
             self.assertIsNotNone(result["stored_id"])
 
             record_path = os.path.join(
-                tmpdir, "data_core", "items", f"{result['stored_id']}.json"
+                tmpdir, "data_core", "items", f"{result['stored_id']}.json.enc"
             )
-            with open(record_path, "r", encoding="utf-8") as f:
-                record = json.load(f)
+            record = get_record(result["stored_id"], caller="test")
             payload = record.get("payload") or {}
             self.assertIn("domain", payload)
             self.assertIn("categories", payload)
