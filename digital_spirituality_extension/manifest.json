@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Digital Spirituality Guardian",
   "version": "0.1",
-  "permissions": ["tabs", "storage", "activeTab", "scripting"],
+  "permissions": ["tabs", "storage", "activeTab", "scripting", "idle"],
   "host_permissions": ["http://127.0.0.1/*", "http://localhost/*", "<all_urls>"],
   "background": {
     "service_worker": "background.js"

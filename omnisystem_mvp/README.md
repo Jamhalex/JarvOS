@@ -10,15 +10,20 @@ python3 app.py
 ## Open the app
 Visit: `http://127.0.0.1:7331`
 
+## Phone on LAN (Android)
+1. Ensure the phone and computer are on the same Wi-Fi.
+2. Open `http://<LAN_IP>:7331` from the phone browser.
+3. Use browser menu -> "Add to Home screen" to install the PWA.
+
 ## OmniShell
 ```
 python3 omnishell.py
 ```
 
-## Validate extension → core
+## Validate extension -> core
 1. Start server: `python3 app.py`
 2. Load the extension in the browser.
-3. Browse YouTube for 30–60 seconds.
+3. Browse YouTube for 30-60 seconds.
 4. In another terminal, run:
 ```
 curl -sS -X POST http://127.0.0.1:7331/interact \
@@ -27,14 +32,13 @@ curl -sS -X POST http://127.0.0.1:7331/interact \
 ```
 5. Confirm time-based domains and attention alerts show up.
 
-## Quick tests (Memory Layers v1)
+## Quick UI test
 1. Start server: `python3 app.py`
-2. Run: `python3 omnishell.py`
-3. Type: `today`
-4. Type: `week`
-5. Type: `pattern`
-6. Type: `week reflection`
-7. Open the app at `http://127.0.0.1:7331` and try the quick actions.
+2. Open the UI: `http://127.0.0.1:7331`
+3. Confirm morning text appears.
+4. Type a journal line and confirm a response appears.
+5. Press Semana / Patrones / Por que.
+6. Press Borrar todo, then Confirmar (Irreversible), then check Recibos.
 
 ## Troubleshooting
 - If the extension cannot reach `http://127.0.0.1:7331`, confirm the server is running.
@@ -47,8 +51,14 @@ curl -sS -X POST http://127.0.0.1:7331/interact \
 ## Endpoints
 - POST `/event` stores events
 - POST `/journal` stores free text
-- POST `/interact` returns a calm response from JarvOS mock and logs audit
+- POST `/interact` returns a calm response from JarvOS Reasoning v1 and logs audit
 - GET `/morning` returns a short summary
+
+## JarvOS Reasoning v1
+- Reasons only from local events, time windows, repetition, explicit rules, and explicit user commands.
+- Produces structured reasoning objects first; language rendering happens only at the final step.
+- Never predicts, motivates, moralizes, or infers psychology.
+- No global learning or external data: all reasoning is local and deterministic.
 
 ## Notes
 - Uses local SQLite at `data/omnisystem.db`

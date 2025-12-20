@@ -168,6 +168,29 @@ def fetch_events_between(start_ts, end_ts):
         conn.close()
 
 
+def fetch_events_since(start_ts):
+    conn = _connect()
+    try:
+        rows = conn.execute(
+            "SELECT id, ts, domain, type FROM events WHERE ts >= ? ORDER BY ts ASC",
+            (start_ts,),
+        ).fetchall()
+        return [dict(row) for row in rows]
+    finally:
+        conn.close()
+
+
+def get_last_journal():
+    conn = _connect()
+    try:
+        row = conn.execute(
+            "SELECT ts, entry FROM journal ORDER BY id DESC LIMIT 1"
+        ).fetchone()
+        return dict(row) if row else None
+    finally:
+        conn.close()
+
+
 def time_by_domain_for_date(date_prefix):
     conn = _connect()
     totals = {}
