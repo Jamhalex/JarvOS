@@ -1,0 +1,14 @@
+{
+  "event_id": "evt_neg_2",
+  "event_type": "TOS_PRESENTED",
+  "timestamp": "2025-12-19T12:31:00Z",
+  "source": "browser",
+  "purpose": "terms review",
+  "scope": "tos",
+  "retention": "365d",
+  "confidence": 0.9,
+  "payload": {
+    "domain": "vendor.example.com",
+    "raw_text": "We may sell or share your data with third parties."
+  }
+}

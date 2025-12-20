@@ -1,0 +1,14 @@
+{
+  "event_id": "evt_neg_3",
+  "event_type": "COOKIE_BANNER_PRESENTED",
+  "timestamp": "2025-12-19T12:32:00Z",
+  "source": "browser",
+  "purpose": "cookie consent",
+  "scope": "cookies",
+  "retention": "30d",
+  "confidence": 0.9,
+  "payload": {
+    "domain": "example.com",
+    "categories": ["necessary"]
+  }
+}

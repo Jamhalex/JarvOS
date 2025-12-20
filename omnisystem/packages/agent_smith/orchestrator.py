@@ -6,6 +6,10 @@ from omnisystem.packages.agent_smith.shared.event import AgentSmithEvent, event_
 from omnisystem.packages.core.consent_audit import create_consent, get_consent, is_consent_valid, log_audit
 from omnisystem.packages.core.identity.ownership import resolve_owner_claim
 from omnisystem.packages.core.identity.profile import load_profile
+from omnisystem.packages.core.policy.negotiation import negotiate
+from omnisystem.packages.core.policy.preferences import load_preferences
+from omnisystem.packages.agent_smith.interpreters.clauses import extract_clauses
+from omnisystem.packages.agent_smith.interpreters.counter_terms_templates import generate_counter_terms
 from omnisystem.packages.core.kernel.policy import evaluate_event
 from omnisystem.packages.data_core.store import store_record
 
@@ -91,6 +95,9 @@ def handle_event(event: Any) -> Dict[str, Any]:
         e = event
     else:
         e = event_from_dict(event)
+
+    if e.event_type in ("TOS_PRESENTED", "PRIVACY_PRESENTED", "COOKIE_BANNER_PRESENTED"):
+        return _handle_negotiation_event(e)
 
     consent_id = create_consent(e.purpose, e.scope, e.retention, e.source)
     consent_record = get_consent(consent_id)
@@ -222,4 +229,91 @@ def handle_event(event: Any) -> Dict[str, Any]:
         "audit_id": audit_id,
         "stored_id": stored_id,
         "message": f"Event {e.event_type} recorded with decision {decision}.",
+    }
+
+
+def _handle_negotiation_event(e: AgentSmithEvent) -> Dict[str, Any]:
+    clause_summary = extract_clauses(
+        {
+            "doc_type": "COOKIES" if e.event_type == "COOKIE_BANNER_PRESENTED" else "PRIVACY",
+            "domain": e.payload.get("domain", ""),
+            "categories": e.payload.get("categories"),
+            "raw_text": e.payload.get("raw_text", ""),
+        }
+    )
+    prefs = load_preferences()
+    negotiation = negotiate(clause_summary, prefs)
+    decision = negotiation["decision"]
+    reasons = negotiation["reasons"]
+    counter_terms = generate_counter_terms(negotiation, prefs)
+
+    consent_id = None
+    if decision != "REFUSE":
+        consent_id = create_consent(e.purpose, e.scope, e.retention, e.source)
+
+    profile = load_profile()
+    owner_claim = resolve_owner_claim(
+        {
+            "event_id": e.event_id,
+            "event_type": e.event_type,
+            "source": e.source,
+            "payload": e.payload,
+        },
+        {},
+        profile,
+    )
+    owner_claim_dict = {
+        "subject_id": owner_claim.subject_id,
+        "claim_type": owner_claim.claim_type,
+        "evidence": [
+            {"kind": item.kind, "value": item.value, "weight": item.weight}
+            for item in owner_claim.evidence
+        ],
+        "confidence": owner_claim.confidence,
+        "created_at": owner_claim.created_at,
+        "notes": owner_claim.notes,
+    }
+
+    record = {
+        "record_id": "",
+        "event_id": e.event_id,
+        "event_type": e.event_type,
+        "timestamp": e.timestamp,
+        "source": e.source,
+        "purpose": e.purpose,
+        "scope": e.scope,
+        "retention": e.retention,
+        "confidence": e.confidence,
+        "payload": e.payload,
+        "clause_summary": clause_summary,
+        "decision": decision,
+        "reasons": reasons,
+        "counter_terms": counter_terms,
+        "consent_id": consent_id,
+        "owner_claim": owner_claim_dict,
+    }
+
+    audit_id = log_audit(
+        what=f"{e.event_type}:{e.event_id}",
+        why="; ".join(reasons) if reasons else "Negotiation decision",
+        data_used={
+            "domain": e.payload.get("domain", ""),
+            "doc_type": clause_summary.get("doc_type"),
+            "decision": decision,
+            "reasons": reasons,
+        },
+        decision=decision,
+        confidence=e.confidence,
+    )
+    record["audit_id"] = audit_id
+
+    stored_id = store_record(record)
+    return {
+        "status": "ok",
+        "decision": decision,
+        "consent_id": consent_id,
+        "audit_id": audit_id,
+        "stored_id": stored_id,
+        "message": f"Event {e.event_type} recorded with decision {decision}.",
+        "counter_terms": counter_terms,
     }
