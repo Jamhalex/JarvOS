@@ -6,6 +6,14 @@ from urllib.parse import parse_qs, urlparse
 from omnisystem.packages.agent_smith.orchestrator import handle_event
 from omnisystem.packages.core.consent_audit import revoke_consent
 from omnisystem.packages.core.dsar.store import get_case, list_cases
+from omnisystem.packages.jarvos.actions import (
+    export_audit_log,
+    export_data_core_manifest,
+    generate_dsar_template_file,
+)
+from omnisystem.packages.jarvos.config import jarvos_mode
+from omnisystem.packages.jarvos.contracts import ActionRequest, QueryRequest
+from omnisystem.packages.jarvos.engine import respond
 
 
 def _runtime_dir() -> str:
@@ -84,6 +92,18 @@ def _list_items(filters: dict) -> list:
     return items
 
 
+def _search_items(query: str) -> list:
+    items = _list_items({"type": None, "source": None})
+    if not query:
+        return items
+    out = []
+    for item in items:
+        blob = json.dumps(item).lower()
+        if query.lower() in blob:
+            out.append(item)
+    return out
+
+
 def _get_item(record_id: str) -> dict:
     path = os.path.join(_runtime_dir(), "data_core", "items", f"{record_id}.json")
     if not os.path.exists(path):
@@ -149,6 +169,33 @@ class DashboardHandler(BaseHTTPRequestHandler):
         if parsed.path == "/consents":
             return self._json(200, {"consents": _list_consents()})
 
+        if parsed.path == "/jarvos/status":
+            return self._json(
+                200,
+                {
+                    "mode": jarvos_mode(),
+                    "last_activity": getattr(self.server, "jarvos_last_activity", None),
+                    "runtime": _runtime_dir(),
+                },
+            )
+
+        if parsed.path == "/agent/decisions":
+            entries = _list_audit()
+            decisions = []
+            for entry in entries[-200:]:
+                what = str(entry.get("what", ""))
+                if any(
+                    token in what
+                    for token in (
+                        "COOKIE_BANNER_PRESENTED",
+                        "TOS_PRESENTED",
+                        "PRIVACY_PRESENTED",
+                        "COOKIE_ACCEPTED",
+                    )
+                ):
+                    decisions.append(entry)
+            return self._json(200, {"decisions": decisions[-50:]})
+
         if parsed.path == "/data-core/items":
             qs = parse_qs(parsed.query)
             filters = {
@@ -156,6 +203,11 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 "source": qs.get("source", [None])[0],
             }
             return self._json(200, {"items": _list_items(filters)})
+
+        if parsed.path == "/data-core/search":
+            qs = parse_qs(parsed.query)
+            query = qs.get("q", [""])[0]
+            return self._json(200, {"items": _search_items(query)})
 
         if parsed.path.startswith("/data-core/items/"):
             record_id = parsed.path.split("/")[-1]
@@ -188,6 +240,64 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 return self._json(400, {"error": "Invalid JSON"})
             result = handle_event(data)
             return self._json(200, result)
+
+        if parsed.path == "/jarvos/query":
+            length = int(self.headers.get("Content-Length", "0"))
+            raw = self.rfile.read(length)
+            try:
+                data = json.loads(raw.decode("utf-8"))
+            except json.JSONDecodeError:
+                return self._json(400, {"error": "Invalid JSON"})
+            query_text = str(data.get("text", ""))
+            response = respond(QueryRequest(query=query_text))
+            self.server.jarvos_last_activity = response.audit_id
+            return self._json(
+                200,
+                {
+                    "answer": response.answer,
+                    "used_item_ids": response.item_ids,
+                    "audit_id": response.audit_id,
+                },
+            )
+
+        if parsed.path == "/jarvos/action":
+            if jarvos_mode() != "ACTIONS_ENABLED":
+                return self._json(403, {"error": "JarvOS actions disabled"})
+            length = int(self.headers.get("Content-Length", "0"))
+            raw = self.rfile.read(length)
+            try:
+                data = json.loads(raw.decode("utf-8"))
+            except json.JSONDecodeError:
+                return self._json(400, {"error": "Invalid JSON"})
+            action = ActionRequest(
+                action_type=str(data.get("action_type", "")),
+                params=data.get("params") or {},
+                purpose=str(data.get("purpose", "")),
+                scope=str(data.get("scope", "")),
+                retention=str(data.get("retention", "")),
+                confidence=float(data.get("confidence") or 0.0),
+                consent_id=str(data.get("consent_id", "")),
+            )
+            action_type = action.action_type
+            if action_type == "EXPORT_AUDIT_LOG":
+                result = export_audit_log(action, action.params.get("out", ""))
+            elif action_type == "EXPORT_DATA_CORE_MANIFEST":
+                result = export_data_core_manifest(action, action.params.get("out", ""))
+            elif action_type == "GENERATE_DSAR_TEMPLATE":
+                result = generate_dsar_template_file(
+                    action, action.params.get("case_id", ""), action.params.get("out", "")
+                )
+            else:
+                return self._json(400, {"error": "Unknown action_type"})
+            self.server.jarvos_last_activity = result.audit_id
+            return self._json(
+                200,
+                {
+                    "decision": result.decision,
+                    "explanation": result.explanation,
+                    "audit_id": result.audit_id,
+                },
+            )
 
         if parsed.path.startswith("/consents/") and parsed.path.endswith("/revoke"):
             consent_id = parsed.path.split("/")[-2]
