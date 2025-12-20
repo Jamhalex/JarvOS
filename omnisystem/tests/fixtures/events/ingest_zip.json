@@ -8,8 +8,7 @@
   "retention": "30d",
   "confidence": 0.78,
   "payload": {
-    "path": "/tmp/inbox.zip",
-    "files": ["notes.txt", "summary.csv"],
+    "path": "omnisystem/tests/fixtures/zips/sample.zip",
     "notes": "initial ingest"
   }
 }

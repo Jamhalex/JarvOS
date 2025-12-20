@@ -1,8 +1,32 @@
-from typing import Any, Dict
+import os
+import zipfile
+from typing import Any, Dict, List
 
 from omnisystem.packages.agent_smith.shared.event import AgentSmithEvent, event_from_dict
 from omnisystem.packages.core.consent_audit import create_consent, log_audit
 from omnisystem.packages.data_core.store import store_record
+
+
+def _inventory_zip(path: str) -> Dict[str, Any]:
+    files: List[Dict[str, Any]] = []
+    ext_counts: Dict[str, int] = {}
+    total_bytes = 0
+    with zipfile.ZipFile(path, "r") as zf:
+        for info in zf.infolist():
+            if info.is_dir():
+                continue
+            name = info.filename
+            size = int(info.file_size)
+            ext = os.path.splitext(name)[1].lstrip(".").lower()
+            files.append({"name": name, "size": size, "type": ext})
+            total_bytes += size
+            ext_counts[ext] = ext_counts.get(ext, 0) + 1
+    summary = {
+        "file_count": len(files),
+        "total_bytes": total_bytes,
+        "extension_counts": ext_counts,
+    }
+    return {"files": files, "summary": summary}
 
 
 def handle_event(event: Any) -> Dict[str, Any]:
@@ -13,7 +37,36 @@ def handle_event(event: Any) -> Dict[str, Any]:
 
     consent_id = create_consent(e.purpose, e.scope, e.retention, e.source)
     decision = "ALLOW" if e.confidence >= 0.5 else "DEGRADE"
+
+    record: Dict[str, Any] = {
+        "record_id": "",
+        "owner_claim": "miami",
+        "event_id": e.event_id,
+        "event_type": e.event_type,
+        "timestamp": e.timestamp,
+        "source": e.source,
+        "purpose": e.purpose,
+        "scope": e.scope,
+        "retention": e.retention,
+        "confidence": e.confidence,
+        "payload": e.payload,
+        "consent_id": consent_id,
+        "decision": decision,
+    }
+
     data_used = {"event_type": e.event_type, "payload_keys": list(e.payload.keys())}
+    if e.event_type == "INGEST_ZIP":
+        zip_path = str(e.payload.get("path", ""))
+        inventory = _inventory_zip(zip_path)
+        record["zip_path"] = zip_path
+        record["files"] = inventory["files"]
+        record["summary"] = inventory["summary"]
+        data_used = {
+            "event_type": e.event_type,
+            "zip_path": zip_path,
+            "file_count": inventory["summary"]["file_count"],
+        }
+
     audit_id = log_audit(
         what=f"{e.event_type}:{e.event_id}",
         why=e.purpose,
@@ -21,24 +74,9 @@ def handle_event(event: Any) -> Dict[str, Any]:
         decision=decision,
         confidence=e.confidence,
     )
-    stored_id = store_record(
-        {
-            "record_id": "",
-            "owner_claim": "miami",
-            "event_id": e.event_id,
-            "event_type": e.event_type,
-            "timestamp": e.timestamp,
-            "source": e.source,
-            "purpose": e.purpose,
-            "scope": e.scope,
-            "retention": e.retention,
-            "confidence": e.confidence,
-            "payload": e.payload,
-            "consent_id": consent_id,
-            "audit_id": audit_id,
-            "decision": decision,
-        }
-    )
+
+    record["audit_id"] = audit_id
+    stored_id = store_record(record)
 
     return {
         "status": "ok",
