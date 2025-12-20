@@ -21,6 +21,20 @@ class IngestFolderTest(unittest.TestCase):
             self.assertIn("notes.txt", names)
             self.assertIn("data.csv", names)
 
+    def test_ingest_folder_copy_mode(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            os.environ["OMNISYSTEM_RUNTIME_DIR"] = tmpdir
+            path_a = os.path.join(tmpdir, "sample.txt")
+            with open(path_a, "w", encoding="utf-8") as f:
+                f.write("hello")
+            try:
+                result = ingest_folder(tmpdir, mode="copy", include_hashes=True)
+            except RuntimeError:
+                self.skipTest("Crypto backend not available")
+            self.assertEqual(result["mode"], "copy")
+            self.assertTrue(result["files"][0].get("blob_id"))
+        os.environ.pop("OMNISYSTEM_RUNTIME_DIR", None)
+
 
 if __name__ == "__main__":
     unittest.main()
