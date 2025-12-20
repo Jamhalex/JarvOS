@@ -1,0 +1,39 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "ActionPlan",
+  "type": "object",
+  "properties": {
+    "plan_id": { "type": "string" },
+    "created_at": { "type": "string" },
+    "created_by": { "type": "string" },
+    "action_type": { "type": "string" },
+    "capability_id": { "type": "string" },
+    "status": { "type": "string" },
+    "purpose": { "type": "string" },
+    "scopes": { "type": "array", "items": { "type": "string" } },
+    "retention": { "type": "string" },
+    "confidence": { "type": "number" },
+    "target": { "type": "object" },
+    "payload": { "type": "object" },
+    "approvals": { "type": "array" },
+    "execution": { "type": "object" },
+    "linked": { "type": "object" }
+  },
+  "required": [
+    "plan_id",
+    "created_at",
+    "created_by",
+    "action_type",
+    "capability_id",
+    "status",
+    "purpose",
+    "scopes",
+    "retention",
+    "confidence",
+    "target",
+    "payload",
+    "approvals",
+    "execution",
+    "linked"
+  ]
+}

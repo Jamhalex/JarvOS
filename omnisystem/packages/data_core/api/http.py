@@ -4,6 +4,15 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 from urllib.parse import parse_qs, urlparse
 
 from omnisystem.packages.agent_smith.orchestrator import handle_event
+from omnisystem.packages.core.airlock.engine import (
+    approve_action_plan,
+    cancel_action_plan,
+    create_action_plan,
+    execute_action_plan,
+    list_action_plans,
+    preview_action_plan,
+)
+from omnisystem.packages.core.airlock.store import get_plan
 from omnisystem.packages.core.consent_audit import revoke_consent
 from omnisystem.packages.core.dsar.store import get_case, list_cases
 from omnisystem.packages.jarvos.actions import (
@@ -226,6 +235,16 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 return self._json(404, {"error": "Not found"})
             return self._json(200, {"case": case})
 
+        if parsed.path == "/airlock/plans":
+            return self._json(200, list_action_plans())
+
+        if parsed.path.startswith("/airlock/plan/"):
+            plan_id = parsed.path.split("/")[-1]
+            plan = get_plan(plan_id)
+            if not plan:
+                return self._json(404, {"error": "Not found"})
+            return self._json(200, {"plan": plan})
+
         return self._json(404, {"error": "Not found"})
 
     def do_POST(self):
@@ -298,6 +317,66 @@ class DashboardHandler(BaseHTTPRequestHandler):
                     "audit_id": result.audit_id,
                 },
             )
+
+        if parsed.path == "/airlock/plan":
+            length = int(self.headers.get("Content-Length", "0"))
+            raw = self.rfile.read(length)
+            try:
+                data = json.loads(raw.decode("utf-8"))
+            except json.JSONDecodeError:
+                return self._json(400, {"error": "Invalid JSON"})
+            created_by = str(data.get("created_by", "agent_smith"))
+            action_type = str(data.get("action_type", ""))
+            result = create_action_plan(
+                created_by=created_by,
+                action_type=action_type,
+                purpose=str(data.get("purpose", "")),
+                scopes=data.get("scopes") or [],
+                retention=str(data.get("retention", "")),
+                confidence=float(data.get("confidence") or 0.0),
+                target=data.get("target") or {},
+                payload=data.get("payload") or {},
+                consent_id=str(data.get("consent_id", "")),
+                capability_id=data.get("capability_id"),
+            )
+            return self._json(200, result)
+
+        if parsed.path.startswith("/airlock/plan/") and parsed.path.endswith("/preview"):
+            plan_id = parsed.path.split("/")[-2]
+            result = preview_action_plan(plan_id)
+            return self._json(200, result)
+
+        if parsed.path.startswith("/airlock/plan/") and parsed.path.endswith("/approve"):
+            plan_id = parsed.path.split("/")[-2]
+            length = int(self.headers.get("Content-Length", "0"))
+            raw = self.rfile.read(length)
+            try:
+                data = json.loads(raw.decode("utf-8")) if raw else {}
+            except json.JSONDecodeError:
+                return self._json(400, {"error": "Invalid JSON"})
+            result = approve_action_plan(
+                plan_id=plan_id,
+                approval_token=str(data.get("approval_token", "")),
+                actor_role=str(data.get("actor_role", "user")),
+                consent_id=str(data.get("consent_id", "")),
+            )
+            return self._json(200, result)
+
+        if parsed.path.startswith("/airlock/plan/") and parsed.path.endswith("/execute"):
+            plan_id = parsed.path.split("/")[-2]
+            length = int(self.headers.get("Content-Length", "0"))
+            raw = self.rfile.read(length)
+            try:
+                data = json.loads(raw.decode("utf-8")) if raw else {}
+            except json.JSONDecodeError:
+                return self._json(400, {"error": "Invalid JSON"})
+            result = execute_action_plan(plan_id=plan_id, actor_role=str(data.get("actor_role", "user")))
+            return self._json(200, result)
+
+        if parsed.path.startswith("/airlock/plan/") and parsed.path.endswith("/cancel"):
+            plan_id = parsed.path.split("/")[-2]
+            result = cancel_action_plan(plan_id)
+            return self._json(200, result)
 
         if parsed.path.startswith("/consents/") and parsed.path.endswith("/revoke"):
             consent_id = parsed.path.split("/")[-2]
