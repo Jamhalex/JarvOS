@@ -28,3 +28,18 @@ Repo reorganized to match Omnisystem pillars without changing runtime logic.
 
 ## TODO
 - Agent Smith runtime payloads still use `source: "extension"` for compatibility; decide when to align event source names with `agent_smith`.
+
+## Moved to agent_smith
+- None in this pass (extension artifacts already under `omnisystem/packages/agent_smith/`).
+
+## Moved to data_core
+- None in this pass (vault/storage already under `omnisystem/packages/data_core/`).
+
+## Moved to core
+- None in this pass (policy/consent/audit already under `omnisystem/packages/core/`).
+
+## Parked in jarvos/legacy
+- `omnisystem/packages/ui/omnisystem_mvp/jarvos_reasoner.py` -> `omnisystem/packages/jarvos/legacy/jarvos_reasoner.py`
+
+## Left untouched (with reason)
+- `omnisystem/packages/ui/omnisystem_mvp/jarvos_mock.py` (still referenced by the UI MVP).

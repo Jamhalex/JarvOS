@@ -1,3 +1,3 @@
 # JarvOS
 
-JarvOS inactive until Agent Smith + Data Core are functional
+Inactive/legacy. Not executed until Agent Smith + Data Core are functional.

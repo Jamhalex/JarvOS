@@ -6,10 +6,18 @@ import json
 import sqlite3
 from datetime import datetime, timedelta
 import os
+import sys
 
 from flask import Flask, request, Response, render_template
 
 import db
+
+LEGACY_JARVOS_DIR = os.path.abspath(
+    os.path.join(os.path.dirname(__file__), "..", "..", "jarvos", "legacy")
+)
+if LEGACY_JARVOS_DIR not in sys.path:
+    sys.path.append(LEGACY_JARVOS_DIR)
+
 from jarvos_reasoner import JarvosReasoner
 
 app = Flask(__name__)
