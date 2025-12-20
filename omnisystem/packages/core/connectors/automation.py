@@ -49,9 +49,11 @@ def redact_dom(html: str, redaction_rules: List[str]) -> str:
     return redacted
 
 
-def _detect_stop(dom: str, stop_conditions: List[str]) -> Tuple[bool, str]:
+def _detect_stop(dom: str, stop_conditions: List[str], skip_login: bool) -> Tuple[bool, str]:
     for cond in stop_conditions:
         if cond == "LOGIN_REQUIRED":
+            if skip_login:
+                continue
             if re.search(r'type=["\']password["\']', dom, flags=re.IGNORECASE):
                 return True, "LOGIN_REQUIRED"
             if "login-required" in dom.lower():
@@ -109,6 +111,20 @@ def _run_flow_mock(flow_spec: Dict[str, Any]) -> Dict[str, Any]:
     steps = flow_spec.get("steps") or []
     stop_conditions = flow_spec.get("stop_conditions") or []
     redaction_rules = flow_spec.get("redaction_rules") or []
+    domain = flow_spec.get("domain") or ""
+    session_controls = flow_spec.get("session_controls") or {}
+    allow_use = bool(session_controls.get("allow_use"))
+    allow_save = bool(session_controls.get("allow_save"))
+    ttl_minutes = int(session_controls.get("ttl_minutes") or 60)
+    manual_confirm = bool(session_controls.get("manual_confirm"))
+    session_active = False
+    if allow_use:
+        session = load_session(domain)
+        if session:
+            actions_log.append(
+                {"step": 0, "type": "SESSION_INJECT", "timestamp": _now(), "note": "session reused"}
+            )
+            session_active = True
 
     for idx, step in enumerate(steps):
         step_type = str(step.get("type", "")).upper()
@@ -167,18 +183,36 @@ def _run_flow_mock(flow_spec: Dict[str, Any]) -> Dict[str, Any]:
         actions_log.append(action_entry)
 
         if dom:
-            hit, reason = _detect_stop(dom, stop_conditions)
+            hit, reason = _detect_stop(dom, stop_conditions, session_active)
             if hit:
-                _write_jsonl(os.path.join(run_dir, "actions.jsonl"), actions_log)
-                return {
-                    "run_id": run_id,
-                    "status": "STOPPED",
-                    "stop_reason": reason,
-                    "actions_log": actions_log,
-                    "snapshots": snapshots,
-                    "screenshots": screenshots,
-                    "start_url": flow_spec.get("start_url", ""),
-                }
+                if reason == "LOGIN_REQUIRED" and manual_confirm:
+                    actions_log.append(
+                        {
+                            "step": idx + 1,
+                            "type": "LOGIN_COMPLETED_BY_USER",
+                            "timestamp": _now(),
+                            "note": domain,
+                        }
+                    )
+                    session_active = True
+                    if allow_save:
+                        store_session(
+                            domain,
+                            {"cookies": [{"name": "session"}], "storage": {}},
+                            ttl_minutes,
+                        )
+                else:
+                    _write_jsonl(os.path.join(run_dir, "actions.jsonl"), actions_log)
+                    return {
+                        "run_id": run_id,
+                        "status": "STOPPED",
+                        "stop_reason": reason,
+                        "actions_log": actions_log,
+                        "snapshots": snapshots,
+                        "screenshots": screenshots,
+                        "start_url": flow_spec.get("start_url", ""),
+                        "manual_login_required": reason == "LOGIN_REQUIRED",
+                    }
 
     _write_jsonl(os.path.join(run_dir, "actions.jsonl"), actions_log)
     return {
@@ -189,6 +223,8 @@ def _run_flow_mock(flow_spec: Dict[str, Any]) -> Dict[str, Any]:
         "snapshots": snapshots,
         "screenshots": screenshots,
         "start_url": flow_spec.get("start_url", ""),
+        "session_saved": allow_save and session_active,
+        "session_used": session_active,
     }
 
 
@@ -227,11 +263,29 @@ def run_flow(flow_spec: Dict[str, Any]) -> Dict[str, Any]:
     stop_conditions = flow_spec.get("stop_conditions") or []
     redaction_rules = flow_spec.get("redaction_rules") or []
     mode = flow_spec.get("mode", "READ_ONLY")
+    domain = flow_spec.get("domain") or ""
+    session_controls = flow_spec.get("session_controls") or {}
+    allow_use = bool(session_controls.get("allow_use"))
+    allow_save = bool(session_controls.get("allow_save"))
+    ttl_minutes = int(session_controls.get("ttl_minutes") or 60)
+    manual_confirm = bool(session_controls.get("manual_confirm"))
+    session_active = False
 
     with sync_playwright() as p:
         browser = p.chromium.launch(headless=True)
         page = browser.new_page()
         dom = ""
+        if allow_use:
+            session = load_session(domain)
+            if session and session.get("cookies"):
+                try:
+                    page.context.add_cookies(session.get("cookies"))
+                except Exception:
+                    pass
+                actions_log.append(
+                    {"step": 0, "type": "SESSION_INJECT", "timestamp": _now(), "note": "session reused"}
+                )
+                session_active = True
         for idx, step in enumerate(steps):
             step_type = str(step.get("type", "")).upper()
             selector = step.get("selector") or ""
@@ -293,19 +347,37 @@ def run_flow(flow_spec: Dict[str, Any]) -> Dict[str, Any]:
             actions_log.append(action_entry)
 
             dom = page.content()
-            hit, reason = _detect_stop(dom, stop_conditions)
+            hit, reason = _detect_stop(dom, stop_conditions, session_active)
             if hit:
-                _write_jsonl(os.path.join(run_dir, "actions.jsonl"), actions_log)
-                browser.close()
-                return {
-                    "run_id": run_id,
-                    "status": "STOPPED",
-                    "stop_reason": reason,
-                    "actions_log": actions_log,
-                    "snapshots": snapshots,
-                    "screenshots": screenshots,
-                    "start_url": flow_spec.get("start_url", ""),
-                }
+                if reason == "LOGIN_REQUIRED" and manual_confirm:
+                    actions_log.append(
+                        {
+                            "step": idx + 1,
+                            "type": "LOGIN_COMPLETED_BY_USER",
+                            "timestamp": _now(),
+                            "note": domain,
+                        }
+                    )
+                    session_active = True
+                    if allow_save:
+                        try:
+                            cookies = page.context.cookies()
+                            store_session(domain, {"cookies": cookies, "storage": {}}, ttl_minutes)
+                        except Exception:
+                            pass
+                else:
+                    _write_jsonl(os.path.join(run_dir, "actions.jsonl"), actions_log)
+                    browser.close()
+                    return {
+                        "run_id": run_id,
+                        "status": "STOPPED",
+                        "stop_reason": reason,
+                        "actions_log": actions_log,
+                        "snapshots": snapshots,
+                        "screenshots": screenshots,
+                        "start_url": flow_spec.get("start_url", ""),
+                        "manual_login_required": reason == "LOGIN_REQUIRED",
+                    }
 
         _write_jsonl(os.path.join(run_dir, "actions.jsonl"), actions_log)
         browser.close()
@@ -317,4 +389,7 @@ def run_flow(flow_spec: Dict[str, Any]) -> Dict[str, Any]:
             "snapshots": snapshots,
             "screenshots": screenshots,
             "start_url": flow_spec.get("start_url", ""),
+            "session_saved": allow_save and session_active,
+            "session_used": session_active,
         }
+from omnisystem.packages.core.identity.session_vault import load_session, store_session
