@@ -29,6 +29,7 @@ from omnisystem.packages.core.policy.packs.loader import (
     set_active_pack,
 )
 from omnisystem.packages.core.reputation.store import delete_site, get_site, list_sites, upsert_site
+from omnisystem.packages.data_core.store import store_record
 from omnisystem.packages.core.policy.recommendations import generate_recommendations
 from omnisystem.packages.data_core.derived.store import list_features
 from omnisystem.packages.jarvos.twin.builder import build_twin
@@ -37,6 +38,15 @@ from omnisystem.packages.jarvos.actions import (
     export_data_core_manifest,
     generate_dsar_template_file,
 )
+from omnisystem.packages.core.immune.countermeasures import propose_countermeasures
+from omnisystem.packages.core.immune.state import load_state
+from omnisystem.packages.core.immune.store import (
+    add_intervention,
+    get_intervention,
+    list_interventions,
+    update_intervention,
+)
+from omnisystem.packages.core.immune.triggers import evaluate_triggers
 from omnisystem.packages.jarvos.config import jarvos_mode
 from omnisystem.packages.jarvos.contracts import ActionRequest, QueryRequest
 from omnisystem.packages.jarvos.engine import respond
@@ -362,6 +372,14 @@ class DashboardHandler(BaseHTTPRequestHandler):
             )
             return self._json(200, {"recommendations": recs, "audit_id": audit_id})
 
+        if parsed.path == "/immune/interventions":
+            qs = parse_qs(parsed.query)
+            subject_id = qs.get("subject_id", [""])[0]
+            return self._json(200, {"interventions": list_interventions(subject_id)})
+
+        if parsed.path == "/immune/state":
+            return self._json(200, {"state": load_state()})
+
         if parsed.path == "/airlock/plans":
             return self._json(200, list_action_plans())
 
@@ -611,6 +629,116 @@ class DashboardHandler(BaseHTTPRequestHandler):
             )
             report["audit_id"] = audit_id
             return self._json(200, report)
+
+        if parsed.path == "/immune/evaluate":
+            length = int(self.headers.get("Content-Length", "0"))
+            raw = self.rfile.read(length)
+            try:
+                data = json.loads(raw.decode("utf-8")) if raw else {}
+            except json.JSONDecodeError:
+                return self._json(400, {"error": "Invalid JSON"})
+            subject_id = str(data.get("subject_id") or "miami")
+            features = list_features(subject_id)
+            interventions = evaluate_triggers(features, list_sites(), load_active_pack(), subject_id)
+            created = []
+            for item in interventions:
+                item["suggested_actions"] = propose_countermeasures(item)
+                saved = add_intervention(item)
+                created.append(saved)
+                record = {
+                    "record_id": "",
+                    "event_id": f"immune_{saved.get('intervention_id')}",
+                    "event_type": "IMMUNE_INTERVENTION",
+                    "timestamp": saved.get("created_at"),
+                    "source": "immune_engine",
+                    "purpose": "attention immune intervention",
+                    "scope": "immune",
+                    "retention": "30d",
+                    "confidence": 0.7,
+                    "payload": {
+                        "trigger_type": saved.get("trigger_type"),
+                        "domain": saved.get("domain"),
+                        "evidence": saved.get("evidence"),
+                        "suggested_actions": saved.get("suggested_actions"),
+                    },
+                }
+                store_record(record)
+                log_audit(
+                    what="immune_intervention_suggested",
+                    why=saved.get("trigger_type"),
+                    data_used={
+                        "feature_ids": saved.get("evidence", {}).get("feature_ids"),
+                        "item_ids": saved.get("evidence", {}).get("item_ids"),
+                    },
+                    decision="ALLOW",
+                    confidence=0.7,
+                )
+            return self._json(200, {"interventions": created})
+
+        if parsed.path.startswith("/immune/interventions/") and parsed.path.endswith("/override"):
+            intervention_id = parsed.path.split("/")[-2]
+            length = int(self.headers.get("Content-Length", "0"))
+            raw = self.rfile.read(length)
+            try:
+                data = json.loads(raw.decode("utf-8")) if raw else {}
+            except json.JSONDecodeError:
+                return self._json(400, {"error": "Invalid JSON"})
+            note = str(data.get("acknowledgement") or "")
+            updated = update_intervention(
+                intervention_id, {"status": "OVERRIDDEN", "override_note": note}
+            )
+            log_audit(
+                what="immune_intervention_overridden",
+                why="User override",
+                data_used={"intervention_id": intervention_id},
+                decision="ALLOW",
+                confidence=1.0,
+            )
+            return self._json(200, {"intervention": updated})
+
+        if parsed.path.startswith("/immune/interventions/") and parsed.path.endswith("/snooze"):
+            intervention_id = parsed.path.split("/")[-2]
+            length = int(self.headers.get("Content-Length", "0"))
+            raw = self.rfile.read(length)
+            try:
+                data = json.loads(raw.decode("utf-8")) if raw else {}
+            except json.JSONDecodeError:
+                return self._json(400, {"error": "Invalid JSON"})
+            expires_at = str(data.get("expires_at") or "")
+            updated = update_intervention(
+                intervention_id, {"status": "EXPIRED", "expires_at": expires_at}
+            )
+            log_audit(
+                what="immune_intervention_snoozed",
+                why="User snoozed",
+                data_used={"intervention_id": intervention_id, "expires_at": expires_at},
+                decision="ALLOW",
+                confidence=1.0,
+            )
+            return self._json(200, {"intervention": updated})
+
+        if parsed.path.startswith("/immune/interventions/") and parsed.path.endswith("/apply"):
+            intervention_id = parsed.path.split("/")[-2]
+            intervention = get_intervention(intervention_id)
+            if not intervention:
+                return self._json(404, {"error": "Not found"})
+            action = (intervention.get("suggested_actions") or [{}])[0]
+            result = create_action_plan(
+                created_by="agent_smith",
+                action_type="APPLY_COUNTERMEASURE",
+                purpose="apply immune countermeasure",
+                scopes=["immune.apply"],
+                retention="1d",
+                confidence=0.9,
+                target={"kind": "immune"},
+                payload={
+                    "intervention_id": intervention_id,
+                    "action": action,
+                    "domain": intervention.get("domain"),
+                },
+                capability_id="immune.apply",
+            )
+            return self._json(200, result)
 
         if parsed.path.startswith("/reputation/sites/"):
             domain = parsed.path.split("/")[-1]

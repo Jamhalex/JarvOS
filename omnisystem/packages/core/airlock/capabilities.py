@@ -83,6 +83,16 @@ CAPABILITIES = {
         "sanctuary_required": False,
         "connector": "policy",
     },
+    "immune.apply": {
+        "capability_id": "immune.apply",
+        "action_type": "APPLY_COUNTERMEASURE",
+        "risk_level": "MEDIUM",
+        "required_scopes": ["immune.apply"],
+        "allowed_roles": ["jarvos", "agent_smith", "user"],
+        "min_confidence_allow": 0.8,
+        "sanctuary_required": False,
+        "connector": "immune",
+    },
 }
 
 

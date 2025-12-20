@@ -30,6 +30,8 @@ from omnisystem.packages.core.identity.session_vault import (
     get_session_metadata,
     set_preferences as set_session_preferences,
 )
+from omnisystem.packages.core.immune.state import apply_countermeasure
+from omnisystem.packages.core.immune.store import update_intervention
 from omnisystem.packages.data_core.store import store_record
 
 
@@ -337,6 +339,20 @@ def execute_action_plan(plan_id: str, actor_role: str = "user") -> Dict[str, Any
             prefs = set_session_preferences(int(changes.get("session_ttl_minutes")))
             applied["session_ttl_minutes"] = prefs.get("allow_reuse_minutes", 0)
         artifact_payload = {"kind": "recommendation_apply", "changes": applied}
+    elif capability.get("action_type") == "APPLY_COUNTERMEASURE":
+        payload = plan.get("payload") or {}
+        action = payload.get("action") or {}
+        domain = str(payload.get("domain") or "")
+        state = apply_countermeasure(action, domain)
+        update_intervention(payload.get("intervention_id", ""), {"status": "APPLIED"})
+        log_audit(
+            what="immune_countermeasure_applied",
+            why="Countermeasure applied",
+            data_used={"action": action, "domain": domain},
+            decision="ALLOW",
+            confidence=float(plan.get("confidence") or 0.0),
+        )
+        artifact_payload = {"kind": "countermeasure_apply", "action": action, "domain": domain, "state": state}
     else:
         audit_id = log_audit(
             what="AIRLOCK_EXECUTE",
