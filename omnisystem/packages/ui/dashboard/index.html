@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Omnisystem Control</title>
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="brand">
+        <span class="sigil">◎</span>
+        <div>
+          <h1>Omnisystem Control</h1>
+          <p>Agent Smith • Data Core • Core</p>
+        </div>
+      </div>
+      <nav class="nav">
+        <button data-tab="home">Home</button>
+        <button data-tab="agent">Agent Smith</button>
+        <button data-tab="data-core">Data Core</button>
+        <button data-tab="consents">Consents</button>
+        <button data-tab="audit">Audit</button>
+        <button data-tab="dsar">DSAR</button>
+      </nav>
+    </header>
+
+    <main class="content">
+      <section id="home" class="panel active">
+        <h2>Three Pillars</h2>
+        <div class="grid">
+          <div class="card">
+            <h3>Agent Smith</h3>
+            <p>Event intake, negotiation, and consent capture.</p>
+          </div>
+          <div class="card">
+            <h3>Data Core</h3>
+            <p>Vault + registry for records, provenance, and manifests.</p>
+          </div>
+          <div class="card">
+            <h3>Core</h3>
+            <p>Policy, consent, audit, and deletions.</p>
+          </div>
+        </div>
+        <div class="banner">
+          <strong>JarvOS:</strong> inactive until Agent Smith + Data Core are functional.
+        </div>
+      </section>
+
+      <section id="agent" class="panel">
+        <h2>Agent Smith</h2>
+        <div class="split">
+          <div class="card">
+            <h3>Submit Event</h3>
+            <textarea id="event-json" rows="10"></textarea>
+            <button id="submit-event">Submit</button>
+            <pre id="submit-result"></pre>
+          </div>
+          <div class="card">
+            <h3>Latest Decisions</h3>
+            <div id="agent-decisions"></div>
+          </div>
+        </div>
+      </section>
+
+      <section id="data-core" class="panel">
+        <h2>Data Core</h2>
+        <div class="filters">
+          <input id="filter-type" placeholder="filter by event_type" />
+          <input id="filter-source" placeholder="filter by source" />
+          <button id="refresh-items">Refresh</button>
+        </div>
+        <div class="split">
+          <div class="card">
+            <h3>Items</h3>
+            <div id="items-list"></div>
+          </div>
+          <div class="card">
+            <h3>Item Detail</h3>
+            <pre id="item-detail"></pre>
+          </div>
+        </div>
+      </section>
+
+      <section id="consents" class="panel">
+        <h2>Consents</h2>
+        <div class="card">
+          <div id="consent-list"></div>
+        </div>
+      </section>
+
+      <section id="audit" class="panel">
+        <h2>Audit Log</h2>
+        <input id="audit-search" placeholder="search" />
+        <div class="card">
+          <div id="audit-list"></div>
+        </div>
+      </section>
+
+      <section id="dsar" class="panel">
+        <h2>DSAR Cases</h2>
+        <div class="split">
+          <div class="card">
+            <h3>Cases</h3>
+            <div id="dsar-list"></div>
+          </div>
+          <div class="card">
+            <h3>Case Detail</h3>
+            <pre id="dsar-detail"></pre>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <script src="/app.js"></script>
+  </body>
+</html>
