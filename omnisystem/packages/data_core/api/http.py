@@ -23,6 +23,11 @@ from omnisystem.packages.core.identity.session_vault import (
     revoke_session,
     set_preferences as set_session_preferences,
 )
+from omnisystem.packages.core.policy.packs.loader import (
+    diff_from_default,
+    load_active_pack,
+    set_active_pack,
+)
 from omnisystem.packages.jarvos.actions import (
     export_audit_log,
     export_data_core_manifest,
@@ -248,6 +253,10 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 200, {"sessions": list_sessions(), "preferences": get_session_preferences()}
             )
 
+        if parsed.path == "/policy/active":
+            pack = load_active_pack()
+            return self._json(200, {"pack": pack, "diff": diff_from_default(pack)})
+
         if parsed.path == "/airlock/plans":
             return self._json(200, list_action_plans())
 
@@ -443,6 +452,19 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 return self._json(400, {"error": "Invalid JSON"})
             prefs = set_session_preferences(int(data.get("allow_reuse_minutes") or 0))
             return self._json(200, {"preferences": prefs})
+
+        if parsed.path == "/policy/active":
+            length = int(self.headers.get("Content-Length", "0"))
+            raw = self.rfile.read(length)
+            try:
+                data = json.loads(raw.decode("utf-8")) if raw else {}
+            except json.JSONDecodeError:
+                return self._json(400, {"error": "Invalid JSON"})
+            name = str(data.get("name") or "")
+            if not name:
+                return self._json(400, {"error": "Missing name"})
+            pack = set_active_pack(name)
+            return self._json(200, {"pack": pack, "diff": diff_from_default(pack)})
 
         return self._json(404, {"error": "Not found"})
 

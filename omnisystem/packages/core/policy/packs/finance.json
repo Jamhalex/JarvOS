@@ -1,0 +1,8 @@
+{
+  "name": "finance",
+  "risk_thresholds": { "degrade": 25, "refuse": 50 },
+  "blocked_categories": ["health", "child"],
+  "allowed_capabilities": ["SEND_EMAIL"],
+  "session_ttl_minutes": 20,
+  "negotiation_default_decision": "REFUSE"
+}

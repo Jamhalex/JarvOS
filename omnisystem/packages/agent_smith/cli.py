@@ -20,6 +20,11 @@ from omnisystem.packages.core.policy.preferences import (
     load_preferences,
     save_preferences,
 )
+from omnisystem.packages.core.policy.packs.loader import (
+    diff_from_default,
+    load_active_pack,
+    set_active_pack,
+)
 
 
 def _load_event(path: str) -> dict:
@@ -115,6 +120,13 @@ def main() -> int:
     prefs_set.add_argument("--require-opt-in", action="append", default=[])
     prefs_set.add_argument("--default-decision")
     prefs_sub.add_parser("show", help="Show preference profile")
+
+    policy = sub.add_parser("policy", help="Policy pack commands")
+    policy_sub = policy.add_subparsers(dest="policy_cmd", required=True)
+    policy_select = policy_sub.add_parser("select", help="Select policy pack")
+    policy_select.add_argument("name")
+    policy_sub.add_parser("show", help="Show active policy pack")
+    policy_sub.add_parser("diff", help="Show diff from default")
 
     args = parser.parse_args()
 
@@ -285,6 +297,21 @@ def main() -> int:
         if args.prefs_cmd == "show":
             profile = load_preferences()
             print(json.dumps(profile.__dict__, ensure_ascii=True, indent=2))
+            return 0
+
+    if args.cmd == "policy":
+        if args.policy_cmd == "select":
+            pack = set_active_pack(args.name)
+            print(json.dumps(pack, ensure_ascii=True, indent=2))
+            return 0
+        if args.policy_cmd == "show":
+            pack = load_active_pack()
+            print(json.dumps(pack, ensure_ascii=True, indent=2))
+            return 0
+        if args.policy_cmd == "diff":
+            pack = load_active_pack()
+            diff = diff_from_default(pack)
+            print(json.dumps(diff, ensure_ascii=True, indent=2))
             return 0
 
     return 1

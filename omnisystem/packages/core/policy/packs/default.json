@@ -1,0 +1,8 @@
+{
+  "name": "default",
+  "risk_thresholds": { "degrade": 40, "refuse": 70 },
+  "blocked_categories": [],
+  "allowed_capabilities": [],
+  "session_ttl_minutes": 60,
+  "negotiation_default_decision": "DEGRADE"
+}

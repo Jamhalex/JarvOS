@@ -1,0 +1,8 @@
+{
+  "name": "work",
+  "risk_thresholds": { "degrade": 30, "refuse": 60 },
+  "blocked_categories": ["finance", "health", "child"],
+  "allowed_capabilities": ["SEND_EMAIL", "SEND_HTTP"],
+  "session_ttl_minutes": 30,
+  "negotiation_default_decision": "DEGRADE"
+}

@@ -1,0 +1,8 @@
+{
+  "name": "child_safe",
+  "risk_thresholds": { "degrade": 15, "refuse": 40 },
+  "blocked_categories": ["marketing", "tracking", "finance", "health"],
+  "allowed_capabilities": [],
+  "session_ttl_minutes": 10,
+  "negotiation_default_decision": "REFUSE"
+}
