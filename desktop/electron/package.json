@@ -1,0 +1,24 @@
+{
+  "name": "jarvos-desktop-electron",
+  "version": "0.1.0",
+  "main": "main.js",
+  "description": "JarvOS desktop Electron MVP",
+  "scripts": {
+    "dev": "electron .",
+    "build": "electron-builder"
+  },
+  "devDependencies": {
+    "electron": "^30.0.0",
+    "electron-builder": "^24.13.3"
+  },
+  "build": {
+    "appId": "com.jarvos.desktop",
+    "productName": "JarvOS Desktop",
+    "files": [
+      "main.js",
+      "preload.js",
+      "renderer/**/*",
+      "../shared/api.js"
+    ]
+  }
+}

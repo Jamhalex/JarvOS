@@ -1,0 +1,12 @@
+[Unit]
+Description=JarvOS Data Core API
+After=network.target
+
+[Service]
+Type=simple
+EnvironmentFile=%h/.config/jarvos/daemon.env
+ExecStart=/usr/bin/env bash -lc 'cd "$JARVOS_REPO_ROOT" && python -m omnisystem.packages.data_core.api.http'
+Restart=on-failure
+
+[Install]
+WantedBy=default.target

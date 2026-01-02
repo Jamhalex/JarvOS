@@ -1,6 +1,8 @@
 import json
 import os
 import ssl
+import subprocess
+import shutil
 from http.server import BaseHTTPRequestHandler, HTTPServer, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
@@ -26,7 +28,13 @@ from omnisystem.packages.core.airlock.engine import (
 )
 from omnisystem.packages.core.airlock.store import get_plan
 from omnisystem.packages.core.connectors.http import redact_body, redact_headers
-from omnisystem.packages.core.consent_audit import get_consent, is_consent_valid, log_audit, revoke_consent
+from omnisystem.packages.core.consent_audit import (
+    create_consent,
+    get_consent,
+    is_consent_valid,
+    log_audit,
+    revoke_consent,
+)
 from omnisystem.packages.core.dsar.store import get_case, list_cases
 from omnisystem.packages.core.policy.allowlist import is_allowed
 from omnisystem.packages.core.identity.session_vault import (
@@ -119,6 +127,54 @@ def _static_root() -> str:
     )
 
 
+def _ollama_command() -> str:
+    return os.environ.get("OMNISYSTEM_OLLAMA_COMMAND", "ollama")
+
+
+def _ollama_available() -> bool:
+    return shutil.which(_ollama_command()) is not None
+
+
+def _ollama_process_running() -> bool:
+    try:
+        result = subprocess.run(
+            ["pgrep", "-f", "ollama"],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            check=False,
+        )
+        return result.returncode == 0
+    except Exception:
+        return False
+
+
+def _ollama_list_models() -> list:
+    if not _ollama_available():
+        return []
+    try:
+        result = subprocess.run(
+            [_ollama_command(), "list"],
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=5,
+        )
+        if result.returncode != 0:
+            return []
+        lines = [line.strip() for line in result.stdout.splitlines() if line.strip()]
+        if len(lines) <= 1:
+            return []
+        # Skip header row.
+        models = []
+        for line in lines[1:]:
+            parts = line.split()
+            if parts:
+                models.append(parts[0])
+        return models
+    except Exception:
+        return []
+
+
 class DashboardHandler(BaseHTTPRequestHandler):
     def _json(self, code: int, obj: dict):
         body = json.dumps(obj, ensure_ascii=True).encode("utf-8")
@@ -205,6 +261,37 @@ class DashboardHandler(BaseHTTPRequestHandler):
                     "runtime": _runtime_dir(),
                 },
             )
+
+        if parsed.path == "/models/status":
+            try:
+                available = _ollama_available()
+                running = _ollama_process_running() if available else False
+                models = _ollama_list_models() if running else []
+                return self._json(
+                    200,
+                    {
+                        "ok": True,
+                        "ollama": {
+                            "available": available,
+                            "running": running,
+                            "command": _ollama_command(),
+                            "models": models,
+                        },
+                    },
+                )
+            except Exception as exc:
+                return self._json(
+                    200,
+                    {
+                        "ok": False,
+                        "ollama": {
+                            "available": _ollama_available(),
+                            "running": False,
+                            "command": _ollama_command(),
+                        },
+                        "error": str(exc),
+                    },
+                )
 
         if parsed.path == "/agent/decisions":
             entries = _list_audit()
@@ -580,6 +667,41 @@ class DashboardHandler(BaseHTTPRequestHandler):
             )
             return self._json(200, result)
 
+        if parsed.path == "/consents":
+            length = int(self.headers.get("Content-Length", "0"))
+            raw = self.rfile.read(length)
+            try:
+                data = json.loads(raw.decode("utf-8")) if raw else {}
+            except json.JSONDecodeError:
+                return self._json(400, {"error": "Invalid JSON"})
+            purpose = str(data.get("purpose", ""))
+            scope = str(data.get("scope", ""))
+            retention = str(data.get("retention", ""))
+            source = str(data.get("source", "ui"))
+            if not purpose or not scope or not retention:
+                return self._json(400, {"error": "Missing purpose/scope/retention"})
+            try:
+                consent_id = create_consent(purpose, scope, retention, source)
+                audit_id = log_audit(
+                    what="consent_create",
+                    why="Consent created via API",
+                    data_used={"scope": scope, "purpose": purpose, "retention": retention},
+                    decision="ALLOW",
+                    confidence=1.0,
+                )
+                return self._json(200, {"ok": True, "consent_id": consent_id, "audit_id": audit_id})
+            except Exception as exc:
+                audit_id = log_audit(
+                    what="consent_create_failed",
+                    why="Consent create failed",
+                    data_used={"error": str(exc)},
+                    decision="REFUSE",
+                    confidence=0.0,
+                )
+                return self._json(
+                    500, {"ok": False, "error": str(exc), "audit_id": audit_id}
+                )
+
         if parsed.path.startswith("/airlock/plan/") and parsed.path.endswith("/preview"):
             plan_id = parsed.path.split("/")[-2]
             result = preview_action_plan(plan_id)
@@ -616,6 +738,89 @@ class DashboardHandler(BaseHTTPRequestHandler):
             plan_id = parsed.path.split("/")[-2]
             result = cancel_action_plan(plan_id)
             return self._json(200, result)
+
+        if parsed.path == "/models/ollama/start":
+            try:
+                if not _ollama_available():
+                    return self._json(200, {"ok": False, "error": "Ollama command not found"})
+                proc = subprocess.Popen(
+                    [_ollama_command(), "serve"],
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                )
+                return self._json(200, {"ok": True, "pid": proc.pid})
+            except Exception as exc:
+                return self._json(200, {"ok": False, "error": str(exc)})
+
+        if parsed.path == "/models/ollama/stop":
+            try:
+                if not _ollama_available():
+                    return self._json(200, {"ok": False, "error": "Ollama command not found"})
+                result = subprocess.run(
+                    [_ollama_command(), "stop"],
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+                return self._json(
+                    200,
+                    {
+                        "ok": result.returncode == 0,
+                        "output": (result.stdout or "").strip(),
+                        "error": (result.stderr or "").strip(),
+                    },
+                )
+            except Exception as exc:
+                return self._json(200, {"ok": False, "error": str(exc)})
+
+        if parsed.path == "/models/ollama/restart":
+            try:
+                if not _ollama_available():
+                    return self._json(200, {"ok": False, "error": "Ollama command not found"})
+                subprocess.run(
+                    [_ollama_command(), "stop"],
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+                proc = subprocess.Popen(
+                    [_ollama_command(), "serve"],
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                )
+                return self._json(200, {"ok": True, "pid": proc.pid})
+            except Exception as exc:
+                return self._json(200, {"ok": False, "error": str(exc)})
+
+        if parsed.path == "/models/ollama/pull":
+            length = int(self.headers.get("Content-Length", "0"))
+            raw = self.rfile.read(length)
+            try:
+                data = json.loads(raw.decode("utf-8")) if raw else {}
+            except json.JSONDecodeError:
+                return self._json(400, {"error": "Invalid JSON"})
+            model = str(data.get("model", "")).strip()
+            if not model:
+                return self._json(400, {"error": "Missing model"})
+            try:
+                if not _ollama_available():
+                    return self._json(200, {"ok": False, "error": "Ollama command not found"})
+                result = subprocess.run(
+                    [_ollama_command(), "pull", model],
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+                return self._json(
+                    200,
+                    {
+                        "ok": result.returncode == 0,
+                        "output": (result.stdout or "").strip(),
+                        "error": (result.stderr or "").strip(),
+                    },
+                )
+            except Exception as exc:
+                return self._json(200, {"ok": False, "error": str(exc)})
 
         if parsed.path.startswith("/consents/") and parsed.path.endswith("/revoke"):
             consent_id = parsed.path.split("/")[-2]

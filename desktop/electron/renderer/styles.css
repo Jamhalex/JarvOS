@@ -1,0 +1,136 @@
+:root {
+  color-scheme: light;
+  --bg: #f5f0e6;
+  --panel: #ffffff;
+  --ink: #1b1b1f;
+  --accent: #c9542c;
+  --muted: #8a8a91;
+  --border: #e2dacd;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  font-family: "IBM Plex Sans", "Segoe UI", sans-serif;
+  background: radial-gradient(circle at top left, #ffe7d4, transparent 50%),
+    var(--bg);
+  color: var(--ink);
+}
+
+header {
+  padding: 24px 32px 8px;
+}
+
+header h1 {
+  margin: 0;
+  font-size: 28px;
+}
+
+header p {
+  margin: 6px 0 0;
+  color: var(--muted);
+}
+
+main {
+  display: grid;
+  gap: 16px;
+  padding: 16px 24px 32px;
+  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+}
+
+.panel {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 16px;
+  min-height: 240px;
+  box-shadow: 0 10px 20px rgba(0, 0, 0, 0.05);
+}
+
+.panel h2 {
+  margin-top: 0;
+  font-size: 18px;
+  color: var(--accent);
+}
+
+.row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin-top: 8px;
+}
+
+input,
+select,
+button {
+  font: inherit;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+}
+
+button {
+  background: var(--accent);
+  color: #fff;
+  border: none;
+  cursor: pointer;
+}
+
+button.secondary {
+  background: #1b1b1f;
+}
+
+button:disabled {
+  background: #bbb;
+  cursor: not-allowed;
+}
+
+.chat-log,
+.airlock-list,
+.audit-list {
+  border: 1px dashed var(--border);
+  border-radius: 8px;
+  padding: 8px;
+  height: 200px;
+  overflow: auto;
+  background: #fffdf9;
+}
+
+.audit-detail {
+  background: #111;
+  color: #f2f2f2;
+  padding: 8px;
+  border-radius: 8px;
+  height: 160px;
+  overflow: auto;
+}
+
+.entry {
+  border-bottom: 1px solid var(--border);
+  padding: 6px 0;
+  font-size: 13px;
+}
+
+.entry:last-child {
+  border-bottom: none;
+}
+
+.entry strong {
+  display: block;
+}
+
+.hint {
+  color: var(--muted);
+  font-size: 12px;
+  margin-top: 8px;
+}
+
+label {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 8px;
+}

@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>JarvOS Desktop</title>
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <header>
+      <h1>JarvOS Desktop</h1>
+      <p>Local-only UI for Airlock + Consent + Audit</p>
+    </header>
+    <main id="app">
+      <section class="panel" id="chat-panel">
+        <h2>Chat / Query</h2>
+        <div class="chat-log" id="chat-log"></div>
+        <div class="row">
+          <input id="chat-input" placeholder="Ask JarvOS..." />
+          <button id="chat-send">Send</button>
+        </div>
+      </section>
+      <section class="panel" id="airlock-panel">
+        <h2>Airlock Queue</h2>
+        <div class="row">
+          <label>
+            Status filter
+            <select id="airlock-status">
+              <option value="">All</option>
+              <option value="PENDING">PENDING</option>
+              <option value="APPROVED">APPROVED</option>
+              <option value="EXECUTED">EXECUTED</option>
+              <option value="CANCELLED">CANCELLED</option>
+            </select>
+          </label>
+          <button id="airlock-refresh">Refresh</button>
+        </div>
+        <div class="airlock-list" id="airlock-list"></div>
+      </section>
+      <section class="panel" id="audit-panel">
+        <h2>Audit Viewer</h2>
+        <div class="row">
+          <input id="audit-filter" placeholder="Filter by type/source" />
+          <button id="audit-refresh">Refresh</button>
+        </div>
+        <div class="audit-list" id="audit-list"></div>
+        <pre class="audit-detail" id="audit-detail"></pre>
+      </section>
+      <section class="panel" id="model-panel">
+        <h2>Model Control (Ollama)</h2>
+        <div id="model-status"></div>
+        <div class="row">
+          <button id="model-start">Start</button>
+          <button id="model-stop">Stop</button>
+          <button id="model-restart">Restart</button>
+        </div>
+        <div class="row">
+          <input id="model-pull-input" placeholder="model name (e.g., llama3)" />
+          <button id="model-pull">Pull</button>
+          <button id="model-copy">Copy Command</button>
+        </div>
+        <div class="hint" id="model-hint"></div>
+      </section>
+      <section class="panel" id="settings-panel">
+        <h2>Settings</h2>
+        <label>
+          API URL
+          <input id="setting-api-url" />
+        </label>
+        <label>
+          Runtime dir
+          <input id="setting-runtime-dir" />
+        </label>
+        <label>
+          Port
+          <input id="setting-port" type="number" />
+        </label>
+        <label class="row">
+          <input id="setting-insecure" type="checkbox" />
+          <span>Allow insecure TLS for dev</span>
+        </label>
+        <div class="row">
+          <button id="settings-save">Save</button>
+          <button id="settings-restart">Restart Backend</button>
+        </div>
+        <div class="hint" id="settings-hint"></div>
+      </section>
+    </main>
+    <script type="module" src="./renderer.js"></script>
+  </body>
+</html>
