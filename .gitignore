@@ -11,3 +11,6 @@ omnisystem/.runtime/
 
 # JarvOS runtime artifacts
 .runtime/
+
+# Runtime logs
+logs/audit.log
