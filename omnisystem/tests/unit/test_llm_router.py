@@ -223,6 +223,36 @@ class LlmRouterTest(unittest.TestCase):
             os.environ.pop("JARVOS_SANDBOX_DIR", None)
             os.environ.pop("OMNISYSTEM_SESSION_ID", None)
 
+    def test_llm_plan_audit_ids_are_distinct(self):
+        tmpdir = self._with_runtime()
+        try:
+            self._write_sandbox_file(tmpdir.name, "hello.txt", "hello")
+            plan = {
+                "intent": "inspect sandbox",
+                "plan": [
+                    {"step": 1, "tool": "LIST_DIR", "args": {"path": "sandbox"}, "why": "List files."},
+                    {"step": 2, "tool": "READ_FILE", "args": {"path": "sandbox/hello.txt"}, "why": "Read file."},
+                ],
+                "confidence": 0.8,
+            }
+            payload = run_llm_router(
+                user_input="read sandbox",
+                registry=_build_registry(),
+                audit_path=os.path.join(tmpdir.name, "audit.log"),
+                base_request=HeartbeatRequest(text="read sandbox"),
+                plan=plan,
+            )
+            executed = payload["plan"]["executed"]
+            self.assertEqual(len(executed), 2)
+            self.assertNotEqual(payload["audit_id"], executed[0]["audit_id"])
+            self.assertTrue(all(isinstance(step["audit_id"], str) and step["audit_id"] for step in executed))
+            self.assertNotEqual(executed[0]["audit_id"], executed[1]["audit_id"])
+        finally:
+            tmpdir.cleanup()
+            os.environ.pop("OMNISYSTEM_RUNTIME_DIR", None)
+            os.environ.pop("JARVOS_SANDBOX_DIR", None)
+            os.environ.pop("OMNISYSTEM_SESSION_ID", None)
+
 
 if __name__ == "__main__":
     unittest.main()

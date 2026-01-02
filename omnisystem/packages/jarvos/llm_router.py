@@ -307,12 +307,23 @@ def run_llm_router(
                 reason = result.reason
                 break
 
+    router_audit_id = log_audit(
+        what="LLM_ROUTER",
+        why=user_input or "",
+        data_used={
+            **metadata,
+            "intent": validation.intent,
+            "executed_steps": len(executed),
+        },
+        decision=decision,
+        confidence=validation.confidence,
+    )
     payload = build_result(
         decision=decision,
         reason=reason,
         action="LLM_ROUTER",
         output={"intent": validation.intent, "results": output_results},
-        audit_id=executed[-1]["audit_id"] if executed else "",
+        audit_id=router_audit_id,
         confidence=validation.confidence,
         high_stakes=False,
         sanctuary_hit=False,
