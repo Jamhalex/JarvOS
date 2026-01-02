@@ -622,12 +622,12 @@ def commit_write_action(intent: dict, context: dict) -> dict:
         _audit_attempt("COMMIT_WRITE", "DENY", "Missing change_id", "", {"bytes": 0})
         return {"ok": False, "reason": "Missing change_id"}
     meta = _load_change_meta(change_id)
-    if meta and _is_change_expired(meta):
-        _delete_change(change_id)
+    if meta is not None and _is_change_expired(meta):
         _audit_attempt("COMMIT_WRITE", "DENY", "Change expired", "", {"bytes": 0}, extra={"change_id": change_id})
+        _delete_change(change_id)
         return {"ok": False, "reason": "Change expired"}
     _cleanup_expired_changes()
-    if not meta:
+    if meta is None:
         _audit_attempt("COMMIT_WRITE", "DENY", "Change not found", "", {"bytes": 0}, extra={"change_id": change_id})
         return {"ok": False, "reason": "Change not found"}
     caller = str(intent.get("channel", ""))
@@ -719,12 +719,12 @@ def rollback_write_action(intent: dict, context: dict) -> dict:
         _audit_attempt("ROLLBACK_WRITE", "DENY", "Missing change_id", "", {"bytes": 0})
         return {"ok": False, "reason": "Missing change_id"}
     meta = _load_change_meta(change_id)
-    if meta and _is_change_expired(meta):
-        _delete_change(change_id)
+    if meta is not None and _is_change_expired(meta):
         _audit_attempt("ROLLBACK_WRITE", "DENY", "Change expired", "", {"bytes": 0}, extra={"change_id": change_id})
+        _delete_change(change_id)
         return {"ok": False, "reason": "Change expired"}
     _cleanup_expired_changes()
-    if not meta:
+    if meta is None:
         _audit_attempt("ROLLBACK_WRITE", "DENY", "Change not found", "", {"bytes": 0}, extra={"change_id": change_id})
         return {"ok": False, "reason": "Change not found"}
     caller = str(intent.get("channel", ""))
