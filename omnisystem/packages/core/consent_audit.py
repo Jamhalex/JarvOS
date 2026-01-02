@@ -11,10 +11,18 @@ def _runtime_dir() -> str:
         os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "..", ".runtime")),
     )
 
+def _consent_dir() -> str:
+    return os.path.join(_runtime_dir(), "consent")
+
+
+def _consent_path() -> str:
+    return os.path.join(_consent_dir(), "consent.jsonl")
+
 
 def _ensure_runtime() -> str:
     runtime_dir = _runtime_dir()
     os.makedirs(runtime_dir, exist_ok=True)
+    os.makedirs(_consent_dir(), exist_ok=True)
     return runtime_dir
 
 
@@ -31,15 +39,15 @@ def create_consent(purpose: str, scope: str, retention: str, source: str) -> str
         "created_at": now,
     }
     runtime_dir = _ensure_runtime()
-    path = os.path.join(runtime_dir, "consent.jsonl")
+    path = _consent_path()
     with open(path, "a", encoding="utf-8") as f:
         f.write(json.dumps(entry, ensure_ascii=True) + "\n")
     return consent_id
 
 
 def revoke_consent(consent_id: str) -> bool:
-    runtime_dir = _ensure_runtime()
-    path = os.path.join(runtime_dir, "consent.jsonl")
+    _ensure_runtime()
+    path = _consent_path()
     if not os.path.exists(path):
         return False
     entry = {
@@ -53,10 +61,11 @@ def revoke_consent(consent_id: str) -> bool:
 
 
 def get_consent(consent_id: str) -> Dict[str, Any]:
-    runtime_dir = _ensure_runtime()
-    path = os.path.join(runtime_dir, "consent.jsonl")
+    _ensure_runtime()
+    path = _consent_path()
     if not os.path.exists(path):
         return {}
+    latest: Dict[str, Any] = {}
     with open(path, "r", encoding="utf-8") as f:
         for line in f:
             line = line.strip()
@@ -67,12 +76,18 @@ def get_consent(consent_id: str) -> Dict[str, Any]:
             except json.JSONDecodeError:
                 continue
             if data.get("consent_id") == consent_id:
-                return data
-    return {}
+                latest = data
+    return latest
 
 
 def is_consent_valid(consent_id: str) -> bool:
-    return bool(get_consent(consent_id))
+    consent = get_consent(consent_id)
+    return bool(consent) and consent.get("status") != "revoked"
+
+
+def is_consent_revoked(consent_id: str) -> bool:
+    consent = get_consent(consent_id)
+    return bool(consent) and consent.get("status") == "revoked"
 
 
 def log_audit(

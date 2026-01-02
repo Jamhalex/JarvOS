@@ -5,7 +5,13 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Tuple
 
-from omnisystem.packages.core.consent_audit import get_consent, is_consent_valid, log_audit
+from omnisystem.packages.core.consent_audit import (
+    create_consent,
+    get_consent,
+    is_consent_revoked,
+    is_consent_valid,
+    log_audit,
+)
 from omnisystem.packages.core.kernel.action_gate import HIGH_STAKES_ACTIONS
 from omnisystem.packages.core.kernel.audit import write_audit
 from omnisystem.packages.core.kernel.policy import HIGH_STAKES_EVENTS, PolicyEngine, evaluate_event
@@ -44,6 +50,7 @@ class HeartbeatRequest:
     retention: str = "session"
     confidence: float = 0.9
     consent_id: str = ""
+    consent_provided: bool = False
     params: Dict[str, Any] = field(default_factory=dict)
 
 
@@ -161,6 +168,14 @@ def run_heartbeat(
     action_type = _choose_action_type(normalized, request.action_type)
     sensitivity = classify_text(normalized)
     tags = sensitivity.get("tags") or []
+    consent_provided = request.consent_provided or bool(request.consent_id)
+    if consent_provided and not request.consent_id:
+        request.consent_id = create_consent(
+            purpose=request.purpose,
+            scope=request.scope,
+            retention=request.retention,
+            source=request.source,
+        )
     high_stakes = action_type in HIGH_STAKES_ACTIONS or action_type in HIGH_STAKES_EVENTS or bool(
         set(tags).intersection(SENSITIVE_TAGS)
     )
@@ -173,6 +188,14 @@ def run_heartbeat(
     if not ok:
         decision = "REFUSE"
         outcome_reason = reason
+    elif not consent_provided and (high_stakes or tags):
+        decision = "REFUSE"
+        outcome_reason = "Consent metadata required for sensitive or high-stakes action"
+        policy_detail["consent_required"] = True
+    elif request.consent_id and is_consent_revoked(request.consent_id):
+        decision = "REFUSE"
+        outcome_reason = "Consent revoked"
+        policy_detail["consent_revoked"] = True
     else:
         consent_scope = ""
         if request.consent_id:
@@ -201,7 +224,7 @@ def run_heartbeat(
 
     output = ""
     if decision == "ALLOW":
-        execution = registry.execute(action_type, action, {"input": normalized})
+        execution = registry.execute(action_type, action, {"input": normalized, "params": request.params})
         if not execution.get("ok", False):
             decision = "REFUSE"
             outcome_reason = execution.get("reason", "Execution refused")
@@ -213,6 +236,7 @@ def run_heartbeat(
         output = "Request refused."
 
     timestamp = datetime.now(timezone.utc).isoformat()
+    consent_revoked = is_consent_revoked(request.consent_id) if request.consent_id else False
     audit_payload = {
         "what": f"HEARTBEAT:{action_type}",
         "why": normalized,
@@ -221,6 +245,11 @@ def run_heartbeat(
             "action_type": action_type,
             "sensitivity": sensitivity,
             "consent_id": request.consent_id,
+            "consent": {
+                "consent_id": request.consent_id,
+                "revoked": consent_revoked,
+                "provided": consent_provided,
+            },
             "policy": policy_detail,
             "state_snapshot": state,
         },

@@ -5,6 +5,8 @@ import json
 import os
 from typing import Optional, Tuple
 
+from omnisystem.packages.core.consent_audit import revoke_consent
+from omnisystem.packages.jarvos.filesystem_actions import register_filesystem_actions
 from omnisystem.packages.jarvos.heartbeat import HeartbeatRequest, run_heartbeat
 from omnisystem.packages.jarvos.registry import ActionRegistry
 
@@ -37,7 +39,38 @@ def _build_registry() -> ActionRegistry:
 
     registry.register("ECHO", _echo)
     registry.register("NOOP", _noop)
+    register_filesystem_actions(registry)
     return registry
+
+
+def _parse_command_text(text: str) -> Tuple[str, Optional[str]]:
+    normalized = " ".join((text or "").strip().split())
+    if not normalized:
+        return "", None
+    parts = normalized.split(" ", 1)
+    if len(parts) < 2:
+        return "", None
+    verb = parts[0].lower()
+    path = parts[1].strip()
+    if not path:
+        return "", None
+    if path == "sandbox" or path.startswith("sandbox/"):
+        if verb == "list":
+            return "LIST_DIR", path
+        if verb == "read":
+            return "READ_FILE", path
+    return "", None
+
+
+def _maybe_infer_action(request: HeartbeatRequest) -> HeartbeatRequest:
+    if request.action_type:
+        return request
+    action_type, path = _parse_command_text(request.text)
+    if action_type and path:
+        request.action_type = action_type
+        request.params = dict(request.params or {})
+        request.params["path"] = path
+    return request
 
 
 def _parse_json_payload(payload: str) -> Tuple[Optional[HeartbeatRequest], Optional[str]]:
@@ -48,6 +81,9 @@ def _parse_json_payload(payload: str) -> Tuple[Optional[HeartbeatRequest], Optio
     text = str(data.get("input", ""))
     if not text and "input" not in data:
         return None, "JSON payload missing 'input'"
+    consent_provided = any(
+        key in data for key in ("purpose", "scope", "retention", "consent_id")
+    )
     return (
         HeartbeatRequest(
             text=text,
@@ -58,6 +94,7 @@ def _parse_json_payload(payload: str) -> Tuple[Optional[HeartbeatRequest], Optio
             retention=str(data.get("retention", "session")),
             confidence=float(data.get("confidence", 0.9)),
             consent_id=str(data.get("consent_id", "")),
+            consent_provided=consent_provided,
             params=data.get("params") or {},
         ),
         None,
@@ -87,6 +124,7 @@ def run_once(
     json_output: bool = False,
     verbose: bool = False,
 ) -> Tuple[int, str]:
+    request = _maybe_infer_action(request)
     registry = _build_registry()
     result = run_heartbeat(request, registry, audit_path)
     payload = {
@@ -121,7 +159,7 @@ def _run_repl(audit_path: str, verbose: bool) -> int:
             lowered = line.strip().lower()
             if lowered in {"exit", "quit"}:
                 return EXIT_OK
-            request = HeartbeatRequest(text=line)
+            request = _maybe_infer_action(HeartbeatRequest(text=line))
             result = run_heartbeat(request, registry, audit_path)
             payload = {
                 "decision": result.decision,
@@ -148,13 +186,27 @@ def main(argv: Optional[list] = None) -> int:
     run = sub.add_parser("run")
     run.add_argument("text", nargs="?", default="")
     run.add_argument("--json", dest="json_payload", default="")
+    run.add_argument("--purpose")
+    run.add_argument("--scope")
+    run.add_argument("--retention")
+    run.add_argument("--consent-id")
 
     sub.add_parser("repl")
+    revoke = sub.add_parser("revoke")
+    revoke.add_argument("consent_id")
 
     args = parser.parse_args(argv)
 
     if args.cmd == "repl":
         return _run_repl(args.audit_path, args.verbose)
+
+    if args.cmd == "revoke":
+        revoked = revoke_consent(args.consent_id)
+        if revoked:
+            print(f"revoked: {args.consent_id}")
+            return EXIT_OK
+        print(f"not found: {args.consent_id}")
+        return EXIT_REFUSE
 
     if args.cmd == "run":
         if args.json_payload:
@@ -170,7 +222,17 @@ def main(argv: Optional[list] = None) -> int:
             )
             print(output)
             return exit_code
-        request = HeartbeatRequest(text=args.text)
+        consent_provided = any(
+            value is not None for value in (args.purpose, args.scope, args.retention, args.consent_id)
+        )
+        request = HeartbeatRequest(
+            text=args.text,
+            purpose=args.purpose or "user command",
+            scope=args.scope or "local.command",
+            retention=args.retention or "session",
+            consent_id=args.consent_id or "",
+            consent_provided=consent_provided,
+        )
         exit_code, output = run_once(
             request,
             args.audit_path,
