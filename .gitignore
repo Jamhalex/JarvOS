@@ -8,3 +8,6 @@ __pycache__/
 logs/
 *.log
 omnisystem/.runtime/
+
+# JarvOS runtime artifacts
+.runtime/
