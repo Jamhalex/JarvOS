@@ -1,3 +1,4 @@
 # JarvOS
 
-Inactive/legacy. Not executed until Agent Smith + Data Core are functional.
+JarvOS now includes a minimal heartbeat CLI for local-first runtime tests.
+Use `python -m omnisystem run "hello"` or `python -m omnisystem repl`.
