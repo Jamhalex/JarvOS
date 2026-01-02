@@ -5,6 +5,7 @@ import tempfile
 import unittest
 
 from omnisystem.packages.jarvos import filesystem_actions
+from omnisystem.packages.jarvos.registry import ActionRegistry, build_help_action
 
 
 class JarvosFilesystemActionsTest(unittest.TestCase):
@@ -122,6 +123,146 @@ class JarvosFilesystemActionsTest(unittest.TestCase):
                 os.environ.pop("OMNISYSTEM_RUNTIME_DIR", None)
             self.assertIn("ALLOW", content)
             self.assertIn("DENY", content)
+
+    def test_write_file_allowed_in_sandbox(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            sandbox_dir = os.path.join(tmpdir, "sandbox")
+            os.makedirs(sandbox_dir, exist_ok=True)
+            os.environ["JARVOS_SANDBOX_DIR"] = sandbox_dir
+            try:
+                result = filesystem_actions.write_file_action(
+                    {},
+                    {"params": {"path": "sandbox/note.txt", "content": "hello", "mode": "write"}},
+                )
+            finally:
+                os.environ.pop("JARVOS_SANDBOX_DIR", None)
+            self.assertTrue(result["ok"])
+            target = os.path.join(sandbox_dir, "note.txt")
+            with open(target, "r", encoding="utf-8") as handle:
+                self.assertEqual(handle.read(), "hello")
+
+    def test_write_file_denies_outside_sandbox(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            sandbox_dir = os.path.join(tmpdir, "sandbox")
+            os.makedirs(sandbox_dir, exist_ok=True)
+            os.environ["JARVOS_SANDBOX_DIR"] = sandbox_dir
+            try:
+                result = filesystem_actions.write_file_action(
+                    {},
+                    {"params": {"path": "notes.txt", "content": "nope", "mode": "write"}},
+                )
+            finally:
+                os.environ.pop("JARVOS_SANDBOX_DIR", None)
+            self.assertFalse(result["ok"])
+
+    def test_write_file_denies_large_payload(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            sandbox_dir = os.path.join(tmpdir, "sandbox")
+            os.makedirs(sandbox_dir, exist_ok=True)
+            os.environ["JARVOS_SANDBOX_DIR"] = sandbox_dir
+            try:
+                content = "a" * (filesystem_actions.MAX_WRITE_BYTES + 1)
+                result = filesystem_actions.write_file_action(
+                    {},
+                    {"params": {"path": "sandbox/big.txt", "content": content, "mode": "write"}},
+                )
+            finally:
+                os.environ.pop("JARVOS_SANDBOX_DIR", None)
+            self.assertFalse(result["ok"])
+
+    def test_search_text_bounded_results(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            sandbox_dir = os.path.join(tmpdir, "sandbox")
+            os.makedirs(sandbox_dir, exist_ok=True)
+            for index in range(filesystem_actions.MAX_SEARCH_FILES + 5):
+                target = os.path.join(sandbox_dir, f"file_{index}.txt")
+                with open(target, "w", encoding="utf-8") as handle:
+                    handle.write("needle\n" * 5)
+            os.environ["JARVOS_SANDBOX_DIR"] = sandbox_dir
+            try:
+                result = filesystem_actions.search_text_action(
+                    {},
+                    {"params": {"path": "sandbox", "query": "needle"}},
+                )
+            finally:
+                os.environ.pop("JARVOS_SANDBOX_DIR", None)
+            self.assertTrue(result["ok"])
+            self.assertLessEqual(len(result["output_json"]), filesystem_actions.MAX_SEARCH_MATCHES)
+            self.assertLessEqual(
+                result["metadata"]["files_scanned"],
+                filesystem_actions.MAX_SEARCH_FILES,
+            )
+
+    def test_search_text_directory_traversal_bounded(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            sandbox_dir = os.path.join(tmpdir, "sandbox")
+            os.makedirs(sandbox_dir, exist_ok=True)
+            for index in range(filesystem_actions.MAX_SEARCH_DIRS + 5):
+                os.makedirs(os.path.join(sandbox_dir, f"dir_{index}"), exist_ok=True)
+            os.environ["JARVOS_SANDBOX_DIR"] = sandbox_dir
+            try:
+                result = filesystem_actions.search_text_action(
+                    {},
+                    {"params": {"path": "sandbox", "query": "needle"}},
+                )
+            finally:
+                os.environ.pop("JARVOS_SANDBOX_DIR", None)
+            self.assertFalse(result["ok"])
+            self.assertIn("Directory traversal limit", result["reason"])
+
+    def test_stat_file_metadata_only(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            sandbox_dir = os.path.join(tmpdir, "sandbox")
+            os.makedirs(sandbox_dir, exist_ok=True)
+            target = os.path.join(sandbox_dir, "secret.txt")
+            with open(target, "w", encoding="utf-8") as handle:
+                handle.write("secret-content")
+            os.environ["JARVOS_SANDBOX_DIR"] = sandbox_dir
+            try:
+                result = filesystem_actions.stat_file_action(
+                    {},
+                    {"params": {"path": "sandbox/secret.txt"}},
+                )
+            finally:
+                os.environ.pop("JARVOS_SANDBOX_DIR", None)
+            self.assertTrue(result["ok"])
+            payload = result["output_json"]
+            self.assertEqual(set(payload.keys()), {"size", "modified_time", "type"})
+            self.assertNotIn("secret-content", result["output"])
+
+    def test_help_lists_registered_tools(self):
+        registry = ActionRegistry()
+        register = filesystem_actions.register_filesystem_actions
+        register(registry)
+        registry.register("HELP", build_help_action(registry), "List registered tools (help)")
+        handler = registry.get("HELP")
+        self.assertIsNotNone(handler)
+        result = handler({}, {"input": "", "params": {}})
+        self.assertTrue(result["ok"])
+        self.assertIn("WRITE_FILE", result["output"])
+        self.assertIn("SEARCH_TEXT", result["output"])
+        self.assertIn("STAT_FILE", result["output"])
+
+    def test_write_file_symlink_escape_denied(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            sandbox_dir = os.path.join(tmpdir, "sandbox")
+            os.makedirs(sandbox_dir, exist_ok=True)
+            outside_dir = os.path.join(tmpdir, "outside")
+            os.makedirs(outside_dir, exist_ok=True)
+            outside_file = os.path.join(outside_dir, "note.txt")
+            with open(outside_file, "w", encoding="utf-8") as handle:
+                handle.write("outside")
+            link_path = os.path.join(sandbox_dir, "link.txt")
+            os.symlink(outside_file, link_path)
+            os.environ["JARVOS_SANDBOX_DIR"] = sandbox_dir
+            try:
+                result = filesystem_actions.write_file_action(
+                    {},
+                    {"params": {"path": "sandbox/link.txt", "content": "nope", "mode": "write"}},
+                )
+            finally:
+                os.environ.pop("JARVOS_SANDBOX_DIR", None)
+            self.assertFalse(result["ok"])
 
 
 if __name__ == "__main__":

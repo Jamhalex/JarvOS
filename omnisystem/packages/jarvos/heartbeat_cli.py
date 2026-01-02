@@ -12,7 +12,7 @@ from omnisystem.packages.jarvos.filesystem_actions import (
 )
 from omnisystem.packages.jarvos.heartbeat import HeartbeatRequest, run_heartbeat
 from omnisystem.packages.jarvos.output_schema import error_result, result_from_heartbeat
-from omnisystem.packages.jarvos.registry import ActionRegistry
+from omnisystem.packages.jarvos.registry import ActionRegistry, build_help_action
 
 
 EXIT_OK = 0
@@ -41,34 +41,81 @@ def _build_registry() -> ActionRegistry:
     def _noop(intent: dict, context: dict) -> dict:
         return {"ok": True, "output": ""}
 
-    registry.register("ECHO", _echo)
-    registry.register("NOOP", _noop)
+    registry.register("ECHO", _echo, "Echo input back to the caller")
+    registry.register("NOOP", _noop, "No-op action")
     register_filesystem_actions(registry)
+    registry.register("HELP", build_help_action(registry), "List registered tools (help)")
     return registry
 
 
-def _parse_command_text(text: str) -> Tuple[str, Optional[str], str]:
+def _parse_command_text(text: str) -> Tuple[str, Optional[dict], str]:
     normalized = " ".join((text or "").strip().split())
     if not normalized:
         return "", None, ""
     parts = normalized.split(" ", 1)
     verb = parts[0].lower()
-    if verb not in {"list", "read"}:
-        return "", None, ""
-    action_type = "LIST_DIR" if verb == "list" else "READ_FILE"
-    path = parts[1].strip() if len(parts) > 1 else ""
-    ok, _, reason = validate_sandbox_path(path)
-    if not ok:
-        return action_type, path or None, reason
-    return action_type, path, ""
+    remainder = parts[1].strip() if len(parts) > 1 else ""
+    if verb in {"list", "read"}:
+        action_type = "LIST_DIR" if verb == "list" else "READ_FILE"
+        path = remainder.strip()
+        if not path:
+            return action_type, {"path": ""}, "Missing path"
+        ok, _, reason = validate_sandbox_path(path)
+        if not ok:
+            return action_type, {"path": path}, reason
+        return action_type, {"path": path}, ""
+    if verb in {"write", "append"}:
+        if not remainder:
+            return "WRITE_FILE", {"path": ""}, "Missing path"
+        pieces = remainder.split(" ", 1)
+        path = pieces[0].strip()
+        content = pieces[1] if len(pieces) > 1 else ""
+        mode = "append" if verb == "append" else "write"
+        if not path:
+            return "WRITE_FILE", {"path": ""}, "Missing path"
+        if not content:
+            return "WRITE_FILE", {"path": path, "mode": mode}, "Missing content"
+        ok, _, reason = validate_sandbox_path(path)
+        if not ok:
+            return "WRITE_FILE", {"path": path, "mode": mode, "content": content}, reason
+        return "WRITE_FILE", {"path": path, "mode": mode, "content": content}, ""
+    if verb == "search":
+        if not remainder:
+            return "SEARCH_TEXT", {"path": ""}, "Missing path"
+        pieces = remainder.split(" ", 1)
+        path = pieces[0].strip()
+        query = pieces[1] if len(pieces) > 1 else ""
+        if not path:
+            return "SEARCH_TEXT", {"path": ""}, "Missing path"
+        if not query:
+            return "SEARCH_TEXT", {"path": path}, "Missing query"
+        ok, _, reason = validate_sandbox_path(path)
+        if not ok:
+            return "SEARCH_TEXT", {"path": path, "query": query}, reason
+        return "SEARCH_TEXT", {"path": path, "query": query}, ""
+    if verb == "stat":
+        path = remainder.strip()
+        if not path:
+            return "STAT_FILE", {"path": ""}, "Missing path"
+        ok, _, reason = validate_sandbox_path(path)
+        if not ok:
+            return "STAT_FILE", {"path": path}, reason
+        return "STAT_FILE", {"path": path}, ""
+    if verb == "help":
+        if remainder:
+            return "HELP", {}, "Unexpected arguments"
+        return "HELP", {}, ""
+    return "", None, ""
 
 
 def _preflight_path_error(action_type: str, params: dict) -> str:
-    if action_type not in {"LIST_DIR", "READ_FILE"}:
+    if action_type not in {"LIST_DIR", "READ_FILE", "WRITE_FILE", "SEARCH_TEXT", "STAT_FILE"}:
         return ""
     path = ""
     if isinstance(params, dict):
         path = str(params.get("path", "")).strip()
+    if not path:
+        return "Missing path"
     ok, _, reason = validate_sandbox_path(path)
     if not ok:
         return reason
@@ -76,17 +123,17 @@ def _preflight_path_error(action_type: str, params: dict) -> str:
 
 
 def _maybe_infer_action(request: HeartbeatRequest) -> HeartbeatRequest:
-    action_type, path, reason = _parse_command_text(request.text)
-    if action_type and path:
+    action_type, params, reason = _parse_command_text(request.text)
+    if action_type and params is not None and not reason:
         request.action_type = action_type
         request.params = dict(request.params or {})
-        request.params["path"] = path
+        request.params.update(params)
     if action_type and reason:
         request.action_type = action_type
         request.params = dict(request.params or {})
         request.params["preflight_error"] = reason
-        if path:
-            request.params.setdefault("path", path)
+        if params:
+            request.params.update(params)
         return request
     if request.action_type:
         request.params = dict(request.params or {})
