@@ -8,6 +8,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
+from omnisystem.packages.core.consent_audit import log_audit
 from omnisystem.packages.core.kernel.audit import write_audit
 from omnisystem.packages.jarvos.registry import ActionRegistry
 
@@ -21,6 +22,7 @@ MAX_SEARCH_MATCHES = 100
 MAX_SEARCH_DIRS = 200
 MAX_PREVIEW_CHARS = 200
 CHANGE_TTL_SECONDS = 10 * 60
+BUNDLE_TTL_SECONDS = 10 * 60
 
 
 def _repo_root() -> str:
@@ -48,9 +50,17 @@ def _changes_dir() -> str:
     return os.path.join(_runtime_dir(), "changes")
 
 
+def _bundles_dir() -> str:
+    return os.path.join(_runtime_dir(), "bundles")
+
+
 def _change_paths(change_id: str) -> Tuple[str, str]:
     base = os.path.join(_changes_dir(), change_id)
     return f"{base}.json", f"{base}.data"
+
+
+def _bundle_path(bundle_id: str) -> str:
+    return os.path.join(_bundles_dir(), f"{bundle_id}.json")
 
 
 def _contains_traversal(path: str) -> bool:
@@ -183,6 +193,66 @@ def _preview_content(content: str) -> str:
     return f"{content[:MAX_PREVIEW_CHARS]}\n... [truncated]"
 
 
+def _safe_preview(content: str) -> str:
+    if not content:
+        return ""
+    limit = MAX_PREVIEW_CHARS
+    if len(content) <= limit:
+        limit = max(0, len(content) - 1)
+    preview = content[:limit]
+    if len(content) > limit:
+        preview = f"{preview}\n... [truncated]"
+    return preview
+
+
+def _normalize_self_review(value: object) -> Optional[Dict[str, object]]:
+    if not isinstance(value, dict):
+        return None
+    summary = value.get("summary")
+    rationale = value.get("rationale")
+    risks_value = value.get("risks")
+    confidence = value.get("confidence")
+    normalized: Dict[str, object] = {}
+    if isinstance(summary, str) and summary.strip():
+        normalized["summary"] = summary.strip()
+    if isinstance(rationale, str) and rationale.strip():
+        normalized["rationale"] = rationale.strip()
+    risks: List[str] = []
+    if isinstance(risks_value, list):
+        for item in risks_value:
+            if isinstance(item, str) and item.strip():
+                risks.append(item.strip())
+    if risks:
+        normalized["risks"] = risks
+    if isinstance(confidence, (int, float)):
+        normalized["confidence"] = max(0.0, min(1.0, float(confidence)))
+    return normalized or None
+
+
+def _read_file_head(path: str) -> str:
+    try:
+        with open(path, "r", encoding="utf-8", errors="replace") as handle:
+            return handle.read(MAX_PREVIEW_CHARS * 2)
+    except OSError:
+        return ""
+
+
+def _read_file_tail(path: str) -> str:
+    max_bytes = MAX_PREVIEW_CHARS * 4
+    try:
+        with open(path, "rb") as handle:
+            handle.seek(0, os.SEEK_END)
+            size = handle.tell()
+            handle.seek(max(0, size - max_bytes))
+            chunk = handle.read(max_bytes)
+        text = chunk.decode("utf-8", "replace")
+        if len(text) > MAX_PREVIEW_CHARS * 2:
+            text = text[-(MAX_PREVIEW_CHARS * 2) :]
+        return text
+    except OSError:
+        return ""
+
+
 def _cleanup_expired_changes() -> None:
     if not os.path.isdir(_changes_dir()):
         return
@@ -198,6 +268,25 @@ def _cleanup_expired_changes() -> None:
         if _is_change_expired(meta):
             change_id = meta.get("change_id", "")
             _delete_change(change_id)
+
+
+def _cleanup_expired_bundles() -> None:
+    if not os.path.isdir(_bundles_dir()):
+        return
+    for name in os.listdir(_bundles_dir()):
+        if not name.endswith(".json"):
+            continue
+        path = os.path.join(_bundles_dir(), name)
+        try:
+            with open(path, "r", encoding="utf-8") as handle:
+                meta = json.load(handle)
+        except (OSError, json.JSONDecodeError):
+            continue
+        if _is_change_expired(meta):
+            try:
+                os.remove(path)
+            except OSError:
+                continue
 
 
 def _is_change_expired(meta: Dict[str, object]) -> bool:
@@ -223,6 +312,15 @@ def _load_change_meta(change_id: str) -> Optional[Dict[str, object]]:
         return None
 
 
+def _load_bundle_meta(bundle_id: str) -> Optional[Dict[str, object]]:
+    path = _bundle_path(bundle_id)
+    try:
+        with open(path, "r", encoding="utf-8") as handle:
+            return json.load(handle)
+    except (OSError, json.JSONDecodeError):
+        return None
+
+
 def _load_change_content(change_id: str) -> Optional[str]:
     _, data_path = _change_paths(change_id)
     try:
@@ -241,6 +339,13 @@ def _write_change(change_id: str, meta: Dict[str, object], content: str) -> None
         json.dump(meta, handle, ensure_ascii=True)
 
 
+def _write_bundle(bundle_id: str, meta: Dict[str, object]) -> None:
+    os.makedirs(_bundles_dir(), exist_ok=True)
+    path = _bundle_path(bundle_id)
+    with open(path, "w", encoding="utf-8") as handle:
+        json.dump(meta, handle, ensure_ascii=True)
+
+
 def _delete_change(change_id: str) -> None:
     meta_path, data_path = _change_paths(change_id)
     for path in (meta_path, data_path):
@@ -248,6 +353,14 @@ def _delete_change(change_id: str) -> None:
             os.remove(path)
         except OSError:
             continue
+
+
+def _delete_bundle(bundle_id: str) -> None:
+    path = _bundle_path(bundle_id)
+    try:
+        os.remove(path)
+    except OSError:
+        return
 
 
 def list_dir_action(intent: dict, context: dict) -> dict:
@@ -330,6 +443,7 @@ def read_file_action(intent: dict, context: dict) -> dict:
 def write_file_action(intent: dict, context: dict) -> dict:
     path, content, mode = _extract_write_params(context)
     mode = (mode or "write").strip().lower()
+    self_review = _normalize_self_review((context.get("params") or {}).get("self_review"))
     if not path:
         _audit_attempt("WRITE_FILE", "DENY", "Missing path", "", {"bytes": 0}, extra={"mode": mode, "truncated": False})
         return {"ok": False, "reason": "Missing path"}
@@ -387,6 +501,8 @@ def write_file_action(intent: dict, context: dict) -> dict:
         "caller": str(intent.get("channel", "")),
         "session_id": str((context.get("params") or {}).get("session_id", "")),
     }
+    if self_review:
+        meta["self_review"] = self_review
     _write_change(change_id, meta, content)
     _audit_attempt(
         "WRITE_FILE",
@@ -751,6 +867,696 @@ def rollback_write_action(intent: dict, context: dict) -> dict:
     return {"ok": True, "output": f"Rolled back change {change_id}"}
 
 
+def _build_review_payload(
+    change_id: str,
+    meta: Dict[str, object],
+    path: str,
+    mode: str,
+    bytes_count: int,
+    before_raw: str,
+    after_raw: str,
+) -> Dict[str, object]:
+    payload: Dict[str, object] = {
+        "change_id": change_id,
+        "path": path,
+        "mode": mode,
+        "bytes": bytes_count,
+        "expires_at": str(meta.get("expires_at", "")),
+        "session_id": str(meta.get("session_id", "")),
+        "caller": str(meta.get("caller", "")),
+        "diff": {
+            "before": _safe_preview(before_raw),
+            "after": _safe_preview(after_raw),
+        },
+    }
+    if isinstance(meta.get("self_review"), dict):
+        payload["self_review"] = meta.get("self_review")
+    return payload
+
+
+def review_write_action(intent: dict, context: dict) -> dict:
+    change_id = str((context.get("params") or {}).get("change_id", "")).strip()
+    if not change_id:
+        log_audit(
+            what="REVIEW_WRITE",
+            why="Missing change_id",
+            data_used={"change_id": "", "path": "", "bytes": 0},
+            decision="DENY",
+            confidence=0.0,
+        )
+        return {"ok": False, "reason": "Missing change_id"}
+    meta = _load_change_meta(change_id)
+    if meta is not None and _is_change_expired(meta):
+        log_audit(
+            what="REVIEW_WRITE",
+            why="Change expired",
+            data_used={"change_id": change_id, "path": "", "bytes": 0},
+            decision="DENY",
+            confidence=0.0,
+        )
+        return {"ok": False, "reason": "Change expired"}
+    if meta is None:
+        log_audit(
+            what="REVIEW_WRITE",
+            why="Change not found",
+            data_used={"change_id": change_id, "path": "", "bytes": 0},
+            decision="DENY",
+            confidence=0.0,
+        )
+        return {"ok": False, "reason": "Change not found"}
+    caller = str(intent.get("channel", ""))
+    session_id = str((context.get("params") or {}).get("session_id", "")).strip()
+    meta_session = str(meta.get("session_id", "")).strip()
+    if not meta_session:
+        log_audit(
+            what="REVIEW_WRITE",
+            why="Missing session binding",
+            data_used={"change_id": change_id, "path": str(meta.get("path", "")), "bytes": int(meta.get("bytes", 0))},
+            decision="DENY",
+            confidence=0.0,
+        )
+        return {"ok": False, "reason": "Missing session binding"}
+    if not session_id or session_id != meta_session:
+        log_audit(
+            what="REVIEW_WRITE",
+            why="Session mismatch",
+            data_used={"change_id": change_id, "path": str(meta.get("path", "")), "bytes": int(meta.get("bytes", 0))},
+            decision="DENY",
+            confidence=0.0,
+        )
+        return {"ok": False, "reason": "Session mismatch"}
+    if caller != str(meta.get("caller", "")):
+        log_audit(
+            what="REVIEW_WRITE",
+            why="Caller mismatch",
+            data_used={"change_id": change_id, "path": str(meta.get("path", "")), "bytes": int(meta.get("bytes", 0))},
+            decision="DENY",
+            confidence=0.0,
+        )
+        return {"ok": False, "reason": "Caller mismatch"}
+
+    path = str(meta.get("path", ""))
+    mode = str(meta.get("mode", "write")).lower()
+    bytes_count = int(meta.get("bytes", 0)) if str(meta.get("bytes", "")).strip() else 0
+    ok, resolved, reason = _normalize_sandbox_path(path)
+    if not ok:
+        log_audit(
+            what="REVIEW_WRITE",
+            why=reason,
+            data_used={"change_id": change_id, "path": path, "bytes": bytes_count},
+            decision="DENY",
+            confidence=0.0,
+        )
+        return {"ok": False, "reason": reason}
+    if os.path.exists(resolved) and os.path.isdir(resolved):
+        reason = "Path is a directory"
+        log_audit(
+            what="REVIEW_WRITE",
+            why=reason,
+            data_used={"change_id": change_id, "path": path, "bytes": bytes_count},
+            decision="DENY",
+            confidence=0.0,
+        )
+        return {"ok": False, "reason": reason}
+    if mode not in {"write", "append"}:
+        reason = "Invalid mode"
+        log_audit(
+            what="REVIEW_WRITE",
+            why=reason,
+            data_used={"change_id": change_id, "path": path, "bytes": bytes_count},
+            decision="DENY",
+            confidence=0.0,
+        )
+        return {"ok": False, "reason": reason}
+    content = _load_change_content(change_id)
+    if content is None:
+        log_audit(
+            what="REVIEW_WRITE",
+            why="Staged content missing",
+            data_used={"change_id": change_id, "path": path, "bytes": bytes_count},
+            decision="DENY",
+            confidence=0.0,
+        )
+        return {"ok": False, "reason": "Staged content missing"}
+
+    before_raw = ""
+    if os.path.isfile(resolved):
+        before_raw = _read_file_tail(resolved) if mode == "append" else _read_file_head(resolved)
+    if mode == "append":
+        after_raw = f"{before_raw}{content}"
+    else:
+        after_raw = content
+    payload = _build_review_payload(change_id, meta, path, mode, bytes_count, before_raw, after_raw)
+    log_audit(
+        what="REVIEW_WRITE",
+        why="Review staged change",
+        data_used={"change_id": change_id, "path": path, "bytes": bytes_count},
+        decision="ALLOW",
+        confidence=1.0,
+    )
+    return {"ok": True, "output": str(payload), "output_json": payload}
+
+
+def _extract_bundle_ids(context: dict, verb: str) -> List[str]:
+    params = context.get("params") or {}
+    if isinstance(params, dict):
+        change_ids = params.get("change_ids")
+        if isinstance(change_ids, list):
+            return [str(item).strip() for item in change_ids if str(item).strip()]
+    raw = str(context.get("input", "")).strip()
+    lowered = raw.lower()
+    if lowered.startswith(f"{verb} "):
+        remainder = raw.split(" ", 1)[1].strip()
+        return [item for item in remainder.split(" ") if item.strip()]
+    return []
+
+
+def review_bundle_action(intent: dict, context: dict) -> dict:
+    change_ids = _extract_bundle_ids(context, "review-bundle")
+    if not change_ids:
+        log_audit(
+            what="REVIEW_BUNDLE",
+            why="Missing change_ids",
+            data_used={"bundle_id": "", "change_ids": [], "expires_at": ""},
+            decision="DENY",
+            confidence=0.0,
+        )
+        return {"ok": False, "reason": "Missing change_ids"}
+    _cleanup_expired_changes()
+    _cleanup_expired_bundles()
+    metas: List[Dict[str, object]] = []
+    earliest_expiry: Optional[datetime] = None
+    session_id = str((context.get("params") or {}).get("session_id", "")).strip()
+    caller = str(intent.get("channel", ""))
+    for change_id in change_ids:
+        meta = _load_change_meta(change_id)
+        if meta is not None and _is_change_expired(meta):
+            log_audit(
+                what="REVIEW_BUNDLE",
+                why="Change expired",
+                data_used={"bundle_id": "", "change_ids": change_ids, "expires_at": ""},
+                decision="DENY",
+                confidence=0.0,
+            )
+            return {"ok": False, "reason": "Change expired"}
+        if meta is None:
+            log_audit(
+                what="REVIEW_BUNDLE",
+                why="Change not found",
+                data_used={"bundle_id": "", "change_ids": change_ids, "expires_at": ""},
+                decision="DENY",
+                confidence=0.0,
+            )
+            return {"ok": False, "reason": "Change not found"}
+        meta_session = str(meta.get("session_id", "")).strip()
+        if not meta_session:
+            log_audit(
+                what="REVIEW_BUNDLE",
+                why="Missing session binding",
+                data_used={"bundle_id": "", "change_ids": change_ids, "expires_at": ""},
+                decision="DENY",
+                confidence=0.0,
+            )
+            return {"ok": False, "reason": "Missing session binding"}
+        if not session_id or session_id != meta_session:
+            log_audit(
+                what="REVIEW_BUNDLE",
+                why="Session mismatch",
+                data_used={"bundle_id": "", "change_ids": change_ids, "expires_at": ""},
+                decision="DENY",
+                confidence=0.0,
+            )
+            return {"ok": False, "reason": "Session mismatch"}
+        if caller != str(meta.get("caller", "")):
+            log_audit(
+                what="REVIEW_BUNDLE",
+                why="Caller mismatch",
+                data_used={"bundle_id": "", "change_ids": change_ids, "expires_at": ""},
+                decision="DENY",
+                confidence=0.0,
+            )
+            return {"ok": False, "reason": "Caller mismatch"}
+        meta_expiry = str(meta.get("expires_at", "")).strip()
+        try:
+            expiry = datetime.fromisoformat(meta_expiry)
+        except ValueError:
+            log_audit(
+                what="REVIEW_BUNDLE",
+                why="Change expired",
+                data_used={"bundle_id": "", "change_ids": change_ids, "expires_at": ""},
+                decision="DENY",
+                confidence=0.0,
+            )
+            return {"ok": False, "reason": "Change expired"}
+        if earliest_expiry is None or expiry < earliest_expiry:
+            earliest_expiry = expiry
+        data_path = _change_paths(change_id)[1]
+        if not os.path.exists(data_path):
+            log_audit(
+                what="REVIEW_BUNDLE",
+                why="Staged content missing",
+                data_used={"bundle_id": "", "change_ids": change_ids, "expires_at": ""},
+                decision="DENY",
+                confidence=0.0,
+            )
+            return {"ok": False, "reason": "Staged content missing"}
+        metas.append(meta)
+
+    bundle_id = uuid.uuid4().hex
+    expires_at = earliest_expiry.isoformat() if earliest_expiry else ""
+    bundle_meta = {
+        "bundle_id": bundle_id,
+        "change_ids": change_ids,
+        "expires_at": expires_at,
+        "created_at": datetime.now(timezone.utc).isoformat(),
+        "session_id": session_id,
+        "caller": caller,
+    }
+    _write_bundle(bundle_id, bundle_meta)
+
+    changes: List[Dict[str, object]] = []
+    for change_id, meta in zip(change_ids, metas):
+        path = str(meta.get("path", ""))
+        mode = str(meta.get("mode", "write")).lower()
+        bytes_count = int(meta.get("bytes", 0)) if str(meta.get("bytes", "")).strip() else 0
+        ok, resolved, reason = _normalize_sandbox_path(path)
+        if not ok:
+            log_audit(
+                what="REVIEW_BUNDLE",
+                why=reason,
+                data_used={"bundle_id": bundle_id, "change_ids": change_ids, "expires_at": expires_at},
+                decision="DENY",
+                confidence=0.0,
+            )
+            return {"ok": False, "reason": reason}
+        if os.path.exists(resolved) and os.path.isdir(resolved):
+            log_audit(
+                what="REVIEW_BUNDLE",
+                why="Path is a directory",
+                data_used={"bundle_id": bundle_id, "change_ids": change_ids, "expires_at": expires_at},
+                decision="DENY",
+                confidence=0.0,
+            )
+            return {"ok": False, "reason": "Path is a directory"}
+        if mode not in {"write", "append"}:
+            log_audit(
+                what="REVIEW_BUNDLE",
+                why="Invalid mode",
+                data_used={"bundle_id": bundle_id, "change_ids": change_ids, "expires_at": expires_at},
+                decision="DENY",
+                confidence=0.0,
+            )
+            return {"ok": False, "reason": "Invalid mode"}
+        content = _load_change_content(change_id)
+        if content is None:
+            log_audit(
+                what="REVIEW_BUNDLE",
+                why="Staged content missing",
+                data_used={"bundle_id": bundle_id, "change_ids": change_ids, "expires_at": expires_at},
+                decision="DENY",
+                confidence=0.0,
+            )
+            return {"ok": False, "reason": "Staged content missing"}
+        before_raw = ""
+        if os.path.isfile(resolved):
+            before_raw = _read_file_tail(resolved) if mode == "append" else _read_file_head(resolved)
+        after_raw = f"{before_raw}{content}" if mode == "append" else content
+        changes.append(_build_review_payload(change_id, meta, path, mode, bytes_count, before_raw, after_raw))
+
+    payload = {"bundle_id": bundle_id, "changes": changes, "expires_at": expires_at}
+    log_audit(
+        what="REVIEW_BUNDLE",
+        why="Review bundle",
+        data_used={"bundle_id": bundle_id, "change_ids": change_ids, "expires_at": expires_at},
+        decision="ALLOW",
+        confidence=1.0,
+    )
+    return {"ok": True, "output": str(payload), "output_json": payload}
+
+
+def commit_bundle_action(intent: dict, context: dict) -> dict:
+    bundle_id = str((context.get("params") or {}).get("bundle_id", "")).strip()
+    if not bundle_id:
+        log_audit(
+            what="COMMIT_BUNDLE",
+            why="Missing bundle_id",
+            data_used={"bundle_id": "", "change_ids": []},
+            decision="DENY",
+            confidence=0.0,
+        )
+        return {"ok": False, "reason": "Missing bundle_id"}
+    bundle = _load_bundle_meta(bundle_id)
+    if bundle is None:
+        log_audit(
+            what="COMMIT_BUNDLE",
+            why="Bundle not found",
+            data_used={"bundle_id": bundle_id, "change_ids": []},
+            decision="DENY",
+            confidence=0.0,
+        )
+        return {"ok": False, "reason": "Bundle not found"}
+    if _is_change_expired(bundle):
+        log_audit(
+            what="COMMIT_BUNDLE",
+            why="Bundle expired",
+            data_used={"bundle_id": bundle_id, "change_ids": []},
+            decision="DENY",
+            confidence=0.0,
+        )
+        _delete_bundle(bundle_id)
+        return {"ok": False, "reason": "Bundle expired"}
+    _cleanup_expired_bundles()
+    change_ids = bundle.get("change_ids", [])
+    if not isinstance(change_ids, list) or not change_ids:
+        log_audit(
+            what="COMMIT_BUNDLE",
+            why="Bundle missing changes",
+            data_used={"bundle_id": bundle_id, "change_ids": []},
+            decision="DENY",
+            confidence=0.0,
+        )
+        return {"ok": False, "reason": "Bundle missing changes"}
+    session_id = str((context.get("params") or {}).get("session_id", "")).strip()
+    caller = str(intent.get("channel", ""))
+    bundle_session = str(bundle.get("session_id", "")).strip()
+    if not bundle_session:
+        log_audit(
+            what="COMMIT_BUNDLE",
+            why="Missing session binding",
+            data_used={"bundle_id": bundle_id, "change_ids": change_ids},
+            decision="DENY",
+            confidence=0.0,
+        )
+        return {"ok": False, "reason": "Missing session binding"}
+    if not session_id or session_id != bundle_session:
+        log_audit(
+            what="COMMIT_BUNDLE",
+            why="Session mismatch",
+            data_used={"bundle_id": bundle_id, "change_ids": change_ids},
+            decision="DENY",
+            confidence=0.0,
+        )
+        return {"ok": False, "reason": "Session mismatch"}
+    if caller != str(bundle.get("caller", "")):
+        log_audit(
+            what="COMMIT_BUNDLE",
+            why="Caller mismatch",
+            data_used={"bundle_id": bundle_id, "change_ids": change_ids},
+            decision="DENY",
+            confidence=0.0,
+        )
+        return {"ok": False, "reason": "Caller mismatch"}
+
+    staged: List[Dict[str, object]] = []
+    for change_id in change_ids:
+        meta = _load_change_meta(str(change_id))
+        if meta is not None and _is_change_expired(meta):
+            log_audit(
+                what="COMMIT_BUNDLE",
+                why="Change expired",
+                data_used={"bundle_id": bundle_id, "change_ids": change_ids},
+                decision="DENY",
+                confidence=0.0,
+            )
+            return {"ok": False, "reason": "Change expired"}
+        if meta is None:
+            log_audit(
+                what="COMMIT_BUNDLE",
+                why="Change not found",
+                data_used={"bundle_id": bundle_id, "change_ids": change_ids},
+                decision="DENY",
+                confidence=0.0,
+            )
+            return {"ok": False, "reason": "Change not found"}
+        if caller != str(meta.get("caller", "")):
+            log_audit(
+                what="COMMIT_BUNDLE",
+                why="Caller mismatch",
+                data_used={"bundle_id": bundle_id, "change_ids": change_ids},
+                decision="DENY",
+                confidence=0.0,
+            )
+            return {"ok": False, "reason": "Caller mismatch"}
+        meta_session = str(meta.get("session_id", "")).strip()
+        if not meta_session or meta_session != session_id:
+            log_audit(
+                what="COMMIT_BUNDLE",
+                why="Session mismatch",
+                data_used={"bundle_id": bundle_id, "change_ids": change_ids},
+                decision="DENY",
+                confidence=0.0,
+            )
+            return {"ok": False, "reason": "Session mismatch"}
+        data_path = _change_paths(str(change_id))[1]
+        if not os.path.exists(data_path):
+            log_audit(
+                what="COMMIT_BUNDLE",
+                why="Staged content missing",
+                data_used={"bundle_id": bundle_id, "change_ids": change_ids},
+                decision="DENY",
+                confidence=0.0,
+            )
+            return {"ok": False, "reason": "Staged content missing"}
+        path = str(meta.get("path", ""))
+        mode = str(meta.get("mode", "write")).lower()
+        ok, resolved, reason = _normalize_sandbox_path(path)
+        if not ok:
+            log_audit(
+                what="COMMIT_BUNDLE",
+                why=reason,
+                data_used={"bundle_id": bundle_id, "change_ids": change_ids},
+                decision="DENY",
+                confidence=0.0,
+            )
+            return {"ok": False, "reason": reason}
+        parent_dir = os.path.dirname(resolved)
+        if not os.path.exists(parent_dir):
+            log_audit(
+                what="COMMIT_BUNDLE",
+                why="Parent directory does not exist",
+                data_used={"bundle_id": bundle_id, "change_ids": change_ids},
+                decision="DENY",
+                confidence=0.0,
+            )
+            return {"ok": False, "reason": "Parent directory does not exist"}
+        if not os.path.isdir(parent_dir):
+            log_audit(
+                what="COMMIT_BUNDLE",
+                why="Parent path is not a directory",
+                data_used={"bundle_id": bundle_id, "change_ids": change_ids},
+                decision="DENY",
+                confidence=0.0,
+            )
+            return {"ok": False, "reason": "Parent path is not a directory"}
+        if os.path.exists(resolved) and os.path.isdir(resolved):
+            log_audit(
+                what="COMMIT_BUNDLE",
+                why="Path is a directory",
+                data_used={"bundle_id": bundle_id, "change_ids": change_ids},
+                decision="DENY",
+                confidence=0.0,
+            )
+            return {"ok": False, "reason": "Path is a directory"}
+        if mode not in {"write", "append"}:
+            log_audit(
+                what="COMMIT_BUNDLE",
+                why="Invalid mode",
+                data_used={"bundle_id": bundle_id, "change_ids": change_ids},
+                decision="DENY",
+                confidence=0.0,
+            )
+            return {"ok": False, "reason": "Invalid mode"}
+        content = _load_change_content(str(change_id))
+        if content is None:
+            log_audit(
+                what="COMMIT_BUNDLE",
+                why="Staged content missing",
+                data_used={"bundle_id": bundle_id, "change_ids": change_ids},
+                decision="DENY",
+                confidence=0.0,
+            )
+            return {"ok": False, "reason": "Staged content missing"}
+        content_bytes = content.encode("utf-8", "strict")
+        if len(content_bytes) > MAX_WRITE_BYTES:
+            log_audit(
+                what="COMMIT_BUNDLE",
+                why="Content exceeds max bytes",
+                data_used={"bundle_id": bundle_id, "change_ids": change_ids},
+                decision="DENY",
+                confidence=0.0,
+            )
+            return {"ok": False, "reason": "Content exceeds max bytes"}
+        original_exists = os.path.exists(resolved)
+        original_content = ""
+        if original_exists and os.path.isfile(resolved):
+            with open(resolved, "r", encoding="utf-8", errors="replace") as handle:
+                original_content = handle.read()
+        staged.append(
+            {
+                "change_id": str(change_id),
+                "path": path,
+                "resolved": resolved,
+                "mode": mode,
+                "content": content,
+                "content_bytes": content_bytes,
+                "original_exists": original_exists,
+                "original_content": original_content,
+            }
+        )
+
+    committed: List[Dict[str, object]] = []
+    for entry in staged:
+        resolved = str(entry["resolved"])
+        mode = str(entry["mode"])
+        content = str(entry["content"])
+        try:
+            if mode == "append":
+                with open(resolved, "a", encoding="utf-8") as handle:
+                    handle.write(content)
+            else:
+                parent_dir = os.path.dirname(resolved)
+                fd, tmp_path = tempfile.mkstemp(prefix=".jarvos_tmp_", dir=parent_dir)
+                try:
+                    with os.fdopen(fd, "w", encoding="utf-8") as handle:
+                        handle.write(content)
+                    os.replace(tmp_path, resolved)
+                finally:
+                    try:
+                        if os.path.exists(tmp_path):
+                            os.remove(tmp_path)
+                    except OSError:
+                        pass
+        except OSError as exc:
+            for rollback_entry in committed:
+                rollback_path = str(rollback_entry["resolved"])
+                if rollback_entry["original_exists"]:
+                    try:
+                        parent_dir = os.path.dirname(rollback_path)
+                        fd, tmp_path = tempfile.mkstemp(prefix=".jarvos_tmp_", dir=parent_dir)
+                        try:
+                            with os.fdopen(fd, "w", encoding="utf-8") as handle:
+                                handle.write(str(rollback_entry["original_content"]))
+                            os.replace(tmp_path, rollback_path)
+                        finally:
+                            try:
+                                if os.path.exists(tmp_path):
+                                    os.remove(tmp_path)
+                            except OSError:
+                                pass
+                    except OSError:
+                        continue
+                else:
+                    try:
+                        if os.path.exists(rollback_path):
+                            os.remove(rollback_path)
+                    except OSError:
+                        continue
+            log_audit(
+                what="COMMIT_BUNDLE",
+                why=f"Write failed: {exc}",
+                data_used={"bundle_id": bundle_id, "change_ids": change_ids},
+                decision="DENY",
+                confidence=0.0,
+            )
+            return {"ok": False, "reason": f"Write failed: {exc}"}
+        committed.append(entry)
+
+    for entry in committed:
+        _delete_change(str(entry["change_id"]))
+        _audit_attempt(
+            "COMMIT_WRITE",
+            "ALLOW",
+            "Committed change",
+            str(entry["resolved"]),
+            {"bytes": len(entry["content_bytes"])},
+            extra={"mode": str(entry["mode"]), "change_id": str(entry["change_id"])},
+        )
+    _delete_bundle(bundle_id)
+    log_audit(
+        what="COMMIT_BUNDLE",
+        why="Committed bundle",
+        data_used={"bundle_id": bundle_id, "change_ids": change_ids},
+        decision="ALLOW",
+        confidence=1.0,
+    )
+    return {"ok": True, "output": f"Committed bundle {bundle_id}", "metadata": {"bundle_id": bundle_id}}
+
+
+def rollback_bundle_action(intent: dict, context: dict) -> dict:
+    bundle_id = str((context.get("params") or {}).get("bundle_id", "")).strip()
+    if not bundle_id:
+        log_audit(
+            what="ROLLBACK_BUNDLE",
+            why="Missing bundle_id",
+            data_used={"bundle_id": "", "change_ids": []},
+            decision="DENY",
+            confidence=0.0,
+        )
+        return {"ok": False, "reason": "Missing bundle_id"}
+    bundle = _load_bundle_meta(bundle_id)
+    if bundle is None:
+        log_audit(
+            what="ROLLBACK_BUNDLE",
+            why="Bundle not found",
+            data_used={"bundle_id": bundle_id, "change_ids": []},
+            decision="DENY",
+            confidence=0.0,
+        )
+        return {"ok": False, "reason": "Bundle not found"}
+    if _is_change_expired(bundle):
+        log_audit(
+            what="ROLLBACK_BUNDLE",
+            why="Bundle expired",
+            data_used={"bundle_id": bundle_id, "change_ids": []},
+            decision="DENY",
+            confidence=0.0,
+        )
+        _delete_bundle(bundle_id)
+        return {"ok": False, "reason": "Bundle expired"}
+    _cleanup_expired_bundles()
+    change_ids = bundle.get("change_ids", [])
+    if not isinstance(change_ids, list) or not change_ids:
+        log_audit(
+            what="ROLLBACK_BUNDLE",
+            why="Bundle missing changes",
+            data_used={"bundle_id": bundle_id, "change_ids": []},
+            decision="DENY",
+            confidence=0.0,
+        )
+        return {"ok": False, "reason": "Bundle missing changes"}
+    session_id = str((context.get("params") or {}).get("session_id", "")).strip()
+    caller = str(intent.get("channel", ""))
+    if not session_id or session_id != str(bundle.get("session_id", "")):
+        log_audit(
+            what="ROLLBACK_BUNDLE",
+            why="Session mismatch",
+            data_used={"bundle_id": bundle_id, "change_ids": change_ids},
+            decision="DENY",
+            confidence=0.0,
+        )
+        return {"ok": False, "reason": "Session mismatch"}
+    if caller != str(bundle.get("caller", "")):
+        log_audit(
+            what="ROLLBACK_BUNDLE",
+            why="Caller mismatch",
+            data_used={"bundle_id": bundle_id, "change_ids": change_ids},
+            decision="DENY",
+            confidence=0.0,
+        )
+        return {"ok": False, "reason": "Caller mismatch"}
+    for change_id in change_ids:
+        _delete_change(str(change_id))
+    _delete_bundle(bundle_id)
+    log_audit(
+        what="ROLLBACK_BUNDLE",
+        why="Rolled back bundle",
+        data_used={"bundle_id": bundle_id, "change_ids": change_ids},
+        decision="ALLOW",
+        confidence=1.0,
+    )
+    return {"ok": True, "output": f"Rolled back bundle {bundle_id}", "metadata": {"bundle_id": bundle_id}}
+
+
 def register_filesystem_actions(registry: ActionRegistry) -> None:
     registry.register("LIST_DIR", list_dir_action, "List a sandbox directory (list <path>)")
     registry.register("READ_FILE", read_file_action, "Read a sandbox text file (read <path>)")
@@ -768,6 +1574,26 @@ def register_filesystem_actions(registry: ActionRegistry) -> None:
         "ROLLBACK_WRITE",
         rollback_write_action,
         "Rollback a staged write (rollback <change_id>)",
+    )
+    registry.register(
+        "REVIEW_WRITE",
+        review_write_action,
+        "Review a staged write (review <change_id>)",
+    )
+    registry.register(
+        "REVIEW_BUNDLE",
+        review_bundle_action,
+        "Review a bundle of staged writes (review-bundle <change_id> ...)",
+    )
+    registry.register(
+        "COMMIT_BUNDLE",
+        commit_bundle_action,
+        "Commit a bundle of staged writes (commit-bundle <bundle_id>)",
+    )
+    registry.register(
+        "ROLLBACK_BUNDLE",
+        rollback_bundle_action,
+        "Rollback a bundle of staged writes (rollback-bundle <bundle_id>)",
     )
     registry.register(
         "SEARCH_TEXT",

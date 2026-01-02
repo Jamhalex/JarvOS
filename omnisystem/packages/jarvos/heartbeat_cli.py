@@ -4,7 +4,7 @@ import argparse
 import json
 import os
 import uuid
-from typing import Optional, Tuple
+from typing import List, Optional, Tuple
 
 from omnisystem.packages.core.consent_audit import revoke_consent
 from omnisystem.packages.jarvos.filesystem_actions import (
@@ -36,9 +36,14 @@ def _default_audit_path() -> str:
 
 def _session_id() -> str:
     global _SESSION_ID
+    env_session = os.environ.get("OMNISYSTEM_SESSION_ID")
+    if env_session:
+        if _SESSION_ID != env_session:
+            _SESSION_ID = env_session
+        return _SESSION_ID
     if _SESSION_ID:
         return _SESSION_ID
-    _SESSION_ID = os.environ.get("OMNISYSTEM_SESSION_ID") or uuid.uuid4().hex
+    _SESSION_ID = uuid.uuid4().hex
     return _SESSION_ID
 
 
@@ -127,6 +132,26 @@ def _parse_command_text(text: str) -> Tuple[str, Optional[dict], str]:
         if not change_id:
             return "ROLLBACK_WRITE", {"change_id": ""}, "Missing change_id"
         return "ROLLBACK_WRITE", {"change_id": change_id}, ""
+    if verb == "review":
+        change_id = remainder.strip()
+        if not change_id:
+            return "REVIEW_WRITE", {"change_id": ""}, "Missing change_id"
+        return "REVIEW_WRITE", {"change_id": change_id}, ""
+    if verb == "review-bundle":
+        change_ids = [item for item in remainder.split(" ") if item.strip()]
+        if not change_ids:
+            return "REVIEW_BUNDLE", {"change_ids": []}, "Missing change_ids"
+        return "REVIEW_BUNDLE", {"change_ids": change_ids}, ""
+    if verb == "commit-bundle":
+        bundle_id = remainder.strip()
+        if not bundle_id:
+            return "COMMIT_BUNDLE", {"bundle_id": ""}, "Missing bundle_id"
+        return "COMMIT_BUNDLE", {"bundle_id": bundle_id}, ""
+    if verb == "rollback-bundle":
+        bundle_id = remainder.strip()
+        if not bundle_id:
+            return "ROLLBACK_BUNDLE", {"bundle_id": ""}, "Missing bundle_id"
+        return "ROLLBACK_BUNDLE", {"bundle_id": bundle_id}, ""
     if verb == "help":
         if remainder:
             return "HELP", {}, "Unexpected arguments"
@@ -200,6 +225,16 @@ def _parse_json_payload(payload: str) -> Tuple[Optional[HeartbeatRequest], Optio
 def _format_result(result: dict, as_json: bool, verbose: bool, detail: Optional[dict] = None) -> str:
     if as_json:
         return json.dumps(result, ensure_ascii=True, indent=2)
+    action = result.get("action", "")
+    output = result.get("output", "")
+    if action in {"REVIEW_WRITE", "REVIEW_BUNDLE"} and isinstance(output, dict):
+        header = [
+            f"decision: {result['decision']}",
+            f"reason: {result['reason']}",
+            f"action: {result['action']}",
+        ]
+        review_body = _format_review_sections(output, action == "REVIEW_BUNDLE")
+        return "\n".join(header + ["", review_body])
     lines = [
         f"decision: {result['decision']}",
         f"reason: {result['reason']}",
@@ -217,6 +252,52 @@ def _format_result(result: dict, as_json: bool, verbose: bool, detail: Optional[
     return "\n".join(lines)
 
 
+def _format_review_sections(payload: dict, is_bundle: bool) -> str:
+    lines: List[str] = []
+    if is_bundle:
+        lines.append("── METADATA ──")
+        lines.append(f"bundle_id: {payload.get('bundle_id', '')}")
+        lines.append(f"expires_at: {payload.get('expires_at', '')}")
+        changes = payload.get("changes", [])
+        lines.append(f"changes: {len(changes) if isinstance(changes, list) else 0}")
+        for change in changes if isinstance(changes, list) else []:
+            lines.append("")
+            lines.append(f"change_id: {change.get('change_id', '')}")
+            lines.extend(_format_review_change(change))
+        return "\n".join(lines)
+    lines.extend(_format_review_change(payload))
+    return "\n".join(lines)
+
+
+def _format_review_change(change: dict) -> List[str]:
+    lines: List[str] = []
+    lines.append("── METADATA ──")
+    lines.append(f"path: {change.get('path', '')}")
+    lines.append(f"mode: {change.get('mode', '')}")
+    lines.append(f"bytes: {change.get('bytes', '')}")
+    lines.append(f"expires_at: {change.get('expires_at', '')}")
+    lines.append(f"session_id: {change.get('session_id', '')}")
+    lines.append(f"caller: {change.get('caller', '')}")
+    self_review = change.get("self_review")
+    if isinstance(self_review, dict):
+        lines.append("── SELF REVIEW ──")
+        lines.append(f"summary: {self_review.get('summary', '')}")
+        lines.append(f"rationale: {self_review.get('rationale', '')}")
+        risks = self_review.get("risks", [])
+        if isinstance(risks, list):
+            lines.append(f"risks: {', '.join([str(item) for item in risks])}")
+        else:
+            lines.append("risks: ")
+        lines.append(f"confidence: {self_review.get('confidence', '')}")
+    diff = change.get("diff", {})
+    lines.append("── DIFF PREVIEW ──")
+    lines.append("before:")
+    lines.append(str(diff.get("before", "")))
+    lines.append("after:")
+    lines.append(str(diff.get("after", "")))
+    return lines
+
+
 def run_once(
     request: HeartbeatRequest,
     audit_path: str,
@@ -227,6 +308,9 @@ def run_once(
         request.params = dict(request.params or {})
         request.params["output_format"] = "json"
     request = _maybe_infer_action(request)
+    if output_format == "text" and request.action_type in {"REVIEW_WRITE", "REVIEW_BUNDLE"}:
+        request.params = dict(request.params or {})
+        request.params["output_format"] = "json"
     request = _attach_session_id(request)
     registry = _build_registry()
     try:
@@ -260,6 +344,9 @@ def _run_repl(audit_path: str, verbose: bool, output_format: str) -> int:
                 return EXIT_OK
             request = _maybe_infer_action(HeartbeatRequest(text=line))
             if output_format == "json":
+                request.params = dict(request.params or {})
+                request.params["output_format"] = "json"
+            if output_format == "text" and request.action_type in {"REVIEW_WRITE", "REVIEW_BUNDLE"}:
                 request.params = dict(request.params or {})
                 request.params["output_format"] = "json"
             request = _attach_session_id(request)

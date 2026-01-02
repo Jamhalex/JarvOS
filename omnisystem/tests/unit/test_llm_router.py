@@ -84,31 +84,36 @@ class LlmRouterTest(unittest.TestCase):
             os.environ.pop("JARVOS_SANDBOX_DIR", None)
             os.environ.pop("OMNISYSTEM_SESSION_ID", None)
 
-    def test_llm_plan_refuses_write_tool(self):
+    def test_llm_allows_write_file_staging_only(self):
         tmpdir = self._with_runtime()
         try:
+            self._write_sandbox_file(tmpdir.name, "hello.txt", "before")
             plan = {
-                "intent": "write",
+                "intent": "stage write",
                 "plan": [
                     {
                         "step": 1,
                         "tool": "WRITE_FILE",
-                        "args": {"path": "sandbox/hello.txt", "content": "no"},
-                        "why": "Attempt write.",
+                        "args": {"path": "sandbox/hello.txt", "mode": "write", "content": "after"},
+                        "why": "Stage write.",
                     }
                 ],
-                "confidence": 0.7,
+                "confidence": 0.6,
             }
             payload = run_llm_router(
-                user_input="write sandbox/hello.txt no",
+                user_input="write sandbox/hello.txt after",
                 registry=_build_registry(),
                 audit_path=os.path.join(tmpdir.name, "audit.log"),
-                base_request=HeartbeatRequest(text="write sandbox/hello.txt no"),
+                base_request=HeartbeatRequest(text="write sandbox/hello.txt after"),
                 plan=plan,
             )
-            self.assertEqual(payload["decision"], "REFUSE")
-            self.assertEqual(len(payload["plan"]["executed"]), 0)
-            self.assertTrue(payload["errors"])
+            with open(os.path.join(tmpdir.name, "hello.txt"), "r", encoding="utf-8") as handle:
+                self.assertEqual(handle.read(), "before")
+            self.assertEqual(payload["decision"], "ALLOW")
+            self.assertEqual(len(payload["plan"]["executed"]), 1)
+            results = payload["output"]["results"]
+            self.assertTrue(results)
+            self.assertTrue(results[0].get("change_id"))
         finally:
             tmpdir.cleanup()
             os.environ.pop("OMNISYSTEM_RUNTIME_DIR", None)
@@ -213,10 +218,10 @@ class LlmRouterTest(unittest.TestCase):
             audit_path = os.path.join(tmpdir.name, "audit.jsonl")
             with open(audit_path, "r", encoding="utf-8") as handle:
                 entries = [json.loads(line) for line in handle if line.strip()]
-            plan_entries = [entry for entry in entries if entry.get("what") == "LLM_PLAN:PROPOSE"]
+            plan_entries = [entry for entry in entries if entry.get("what") == "LLM_PLAN"]
             self.assertTrue(plan_entries)
             data_used = plan_entries[-1].get("data_used", {})
-            self.assertEqual(set(data_used.keys()), {"tools_requested", "step_count", "confidence"})
+            self.assertEqual(set(data_used.keys()), {"tools_requested", "step_count", "confidence", "write_targets"})
         finally:
             tmpdir.cleanup()
             os.environ.pop("OMNISYSTEM_RUNTIME_DIR", None)
@@ -247,6 +252,96 @@ class LlmRouterTest(unittest.TestCase):
             self.assertNotEqual(payload["audit_id"], executed[0]["audit_id"])
             self.assertTrue(all(isinstance(step["audit_id"], str) and step["audit_id"] for step in executed))
             self.assertNotEqual(executed[0]["audit_id"], executed[1]["audit_id"])
+        finally:
+            tmpdir.cleanup()
+            os.environ.pop("OMNISYSTEM_RUNTIME_DIR", None)
+            os.environ.pop("JARVOS_SANDBOX_DIR", None)
+            os.environ.pop("OMNISYSTEM_SESSION_ID", None)
+
+    def test_llm_refuses_commit_and_rollback_tools(self):
+        tmpdir = self._with_runtime()
+        try:
+            plan = {
+                "intent": "commit write",
+                "plan": [
+                    {"step": 1, "tool": "HELP", "args": {}, "why": "Harmless."},
+                    {"step": 2, "tool": "COMMIT_WRITE", "args": {"change_id": "123"}, "why": "Should refuse."},
+                    {"step": 3, "tool": "ROLLBACK_WRITE", "args": {"change_id": "123"}, "why": "Should refuse."},
+                ],
+                "confidence": 0.4,
+            }
+            payload = run_llm_router(
+                user_input="help then commit",
+                registry=_build_registry(),
+                audit_path=os.path.join(tmpdir.name, "audit.log"),
+                base_request=HeartbeatRequest(text="help then commit"),
+                plan=plan,
+            )
+            self.assertEqual(payload["decision"], "REFUSE")
+            self.assertEqual(len(payload["plan"]["executed"]), 0)
+        finally:
+            tmpdir.cleanup()
+            os.environ.pop("OMNISYSTEM_RUNTIME_DIR", None)
+            os.environ.pop("JARVOS_SANDBOX_DIR", None)
+            os.environ.pop("OMNISYSTEM_SESSION_ID", None)
+
+    def test_llm_write_output_redacts_content(self):
+        tmpdir = self._with_runtime()
+        try:
+            secret = "SUPER-SECRET-CONTENT"
+            plan = {
+                "intent": "stage write",
+                "plan": [
+                    {
+                        "step": 1,
+                        "tool": "WRITE_FILE",
+                        "args": {"path": "sandbox/secret.txt", "mode": "write", "content": secret},
+                        "why": "Stage write.",
+                    }
+                ],
+                "confidence": 0.6,
+            }
+            payload = run_llm_router(
+                user_input="write sandbox/secret.txt",
+                registry=_build_registry(),
+                audit_path=os.path.join(tmpdir.name, "audit.log"),
+                base_request=HeartbeatRequest(text="write sandbox/secret.txt"),
+                plan=plan,
+            )
+            self.assertNotIn(secret, json.dumps(payload))
+        finally:
+            tmpdir.cleanup()
+            os.environ.pop("OMNISYSTEM_RUNTIME_DIR", None)
+            os.environ.pop("JARVOS_SANDBOX_DIR", None)
+            os.environ.pop("OMNISYSTEM_SESSION_ID", None)
+
+    def test_llm_write_produces_staged_changes_list(self):
+        tmpdir = self._with_runtime()
+        try:
+            plan = {
+                "intent": "stage write",
+                "plan": [
+                    {
+                        "step": 1,
+                        "tool": "WRITE_FILE",
+                        "args": {"path": "sandbox/stage.txt", "mode": "write", "content": "staged"},
+                        "why": "Stage write.",
+                    }
+                ],
+                "confidence": 0.6,
+            }
+            payload = run_llm_router(
+                user_input="write sandbox/stage.txt staged",
+                registry=_build_registry(),
+                audit_path=os.path.join(tmpdir.name, "audit.log"),
+                base_request=HeartbeatRequest(text="write sandbox/stage.txt staged"),
+                plan=plan,
+            )
+            staged_changes = payload.get("staged_changes", [])
+            self.assertEqual(len(staged_changes), 1)
+            self.assertTrue(staged_changes[0].get("change_id"))
+            self.assertTrue(staged_changes[0].get("path"))
+            self.assertTrue(staged_changes[0].get("expires_at"))
         finally:
             tmpdir.cleanup()
             os.environ.pop("OMNISYSTEM_RUNTIME_DIR", None)
