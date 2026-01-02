@@ -16,7 +16,7 @@ from omnisystem.packages.core.kernel.action_gate import HIGH_STAKES_ACTIONS
 from omnisystem.packages.core.kernel.audit import write_audit
 from omnisystem.packages.core.kernel.policy import HIGH_STAKES_EVENTS, PolicyEngine, evaluate_event
 from omnisystem.packages.core.kernel.schema import validate_action_schema
-from omnisystem.packages.core.policy.sensitivity import SENSITIVE_TAGS
+from omnisystem.packages.core.policy.sensitivity import SENSITIVE_TAGS, is_sanctuary
 from omnisystem.packages.jarvos.registry import ActionRegistry
 from omnisystem.packages.jarvos.runtime_state import load_state, persist_state
 
@@ -64,6 +64,8 @@ class HeartbeatResult:
     output: Any
     audit_id: str
     confidence: float
+    high_stakes: bool
+    sanctuary_hit: bool
     sensitivity: Dict[str, Any]
     policy: Dict[str, Any]
 
@@ -295,6 +297,8 @@ def run_heartbeat(
         output=output,
         audit_id=audit_id,
         confidence=request.confidence,
+        high_stakes=high_stakes,
+        sanctuary_hit=is_sanctuary(tags),
         sensitivity=sensitivity,
         policy=policy_detail,
     )

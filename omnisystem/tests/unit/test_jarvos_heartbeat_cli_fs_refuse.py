@@ -22,7 +22,7 @@ class JarvosHeartbeatCliFilesystemRefuseTest(unittest.TestCase):
             try:
                 audit_path = os.path.join(tmpdir, "audit.log")
                 exit_code, output = self._run_cli(["--audit-path", audit_path, "run", text])
-                self.assertEqual(exit_code, heartbeat_cli.EXIT_REFUSE)
+                self.assertEqual(exit_code, heartbeat_cli.EXIT_POLICY)
                 self.assertIn("decision: REFUSE", output)
                 self.assertIn(f"action: {action_type}", output)
                 self.assertNotIn("action: ECHO", output)

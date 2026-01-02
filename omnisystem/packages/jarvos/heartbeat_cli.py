@@ -11,13 +11,14 @@ from omnisystem.packages.jarvos.filesystem_actions import (
     validate_sandbox_path,
 )
 from omnisystem.packages.jarvos.heartbeat import HeartbeatRequest, run_heartbeat
+from omnisystem.packages.jarvos.output_schema import error_result, result_from_heartbeat
 from omnisystem.packages.jarvos.registry import ActionRegistry
 
 
 EXIT_OK = 0
-EXIT_REFUSE = 1
-EXIT_DEGRADE = 2
-EXIT_ERROR = 3
+EXIT_POLICY = 2
+EXIT_MALFORMED = 3
+EXIT_INTERNAL = 4
 
 
 def _runtime_dir() -> str:
@@ -123,54 +124,53 @@ def _parse_json_payload(payload: str) -> Tuple[Optional[HeartbeatRequest], Optio
     )
 
 
-def _format_result(result: dict, as_json: bool, verbose: bool) -> str:
+def _format_result(result: dict, as_json: bool, verbose: bool, detail: Optional[dict] = None) -> str:
     if as_json:
         return json.dumps(result, ensure_ascii=True, indent=2)
     lines = [
         f"decision: {result['decision']}",
         f"reason: {result['reason']}",
-        f"action: {result['action_type']}",
+        f"action: {result['action']}",
         f"output: {result['output']}",
         f"audit_id: {result['audit_id']}",
     ]
     if verbose:
         lines.append(f"confidence: {result['confidence']}")
-        lines.append(f"sensitivity: {result['sensitivity']}")
-        lines.append(f"policy: {result['policy']}")
+        if detail:
+            if "sensitivity" in detail:
+                lines.append(f"sensitivity: {detail['sensitivity']}")
+            if "policy" in detail:
+                lines.append(f"policy: {detail['policy']}")
     return "\n".join(lines)
 
 
 def run_once(
     request: HeartbeatRequest,
     audit_path: str,
-    json_output: bool = False,
+    output_format: str = "text",
     verbose: bool = False,
 ) -> Tuple[int, str]:
-    if json_output:
+    if output_format == "json":
         request.params = dict(request.params or {})
         request.params["output_format"] = "json"
     request = _maybe_infer_action(request)
     registry = _build_registry()
-    result = run_heartbeat(request, registry, audit_path)
-    payload = {
-        "decision": result.decision,
-        "reason": result.reason,
-        "action_type": result.action_type,
-        "output": result.output,
-        "audit_id": result.audit_id,
-        "confidence": result.confidence,
-        "sensitivity": result.sensitivity,
-        "policy": result.policy,
-    }
+    try:
+        result = run_heartbeat(request, registry, audit_path)
+    except Exception as exc:
+        payload = error_result(f"Internal error: {exc}")
+        return EXIT_INTERNAL, _format_result(payload, as_json=output_format == "json", verbose=verbose)
+    payload = result_from_heartbeat(result)
     exit_code = {
         "ALLOW": EXIT_OK,
-        "REFUSE": EXIT_REFUSE,
-        "DEGRADE": EXIT_DEGRADE,
-    }.get(result.decision, EXIT_ERROR)
-    return exit_code, _format_result(payload, as_json=json_output, verbose=verbose)
+        "REFUSE": EXIT_POLICY,
+        "DEGRADE": EXIT_POLICY,
+    }.get(result.decision, EXIT_INTERNAL)
+    detail = {"sensitivity": result.sensitivity, "policy": result.policy} if verbose else None
+    return exit_code, _format_result(payload, as_json=output_format == "json", verbose=verbose, detail=detail)
 
 
-def _run_repl(audit_path: str, verbose: bool) -> int:
+def _run_repl(audit_path: str, verbose: bool, output_format: str) -> int:
     registry = _build_registry()
     try:
         while True:
@@ -185,18 +185,25 @@ def _run_repl(audit_path: str, verbose: bool) -> int:
             if lowered in {"exit", "quit"}:
                 return EXIT_OK
             request = _maybe_infer_action(HeartbeatRequest(text=line))
-            result = run_heartbeat(request, registry, audit_path)
-            payload = {
-                "decision": result.decision,
-                "reason": result.reason,
-                "action_type": result.action_type,
-                "output": result.output,
-                "audit_id": result.audit_id,
-                "confidence": result.confidence,
-                "sensitivity": result.sensitivity,
-                "policy": result.policy,
-            }
-            print(_format_result(payload, as_json=False, verbose=verbose))
+            if output_format == "json":
+                request.params = dict(request.params or {})
+                request.params["output_format"] = "json"
+            try:
+                result = run_heartbeat(request, registry, audit_path)
+            except Exception as exc:
+                payload = error_result(f"Internal error: {exc}")
+                print(_format_result(payload, as_json=output_format == "json", verbose=verbose))
+                return EXIT_INTERNAL
+            payload = result_from_heartbeat(result)
+            detail = {"sensitivity": result.sensitivity, "policy": result.policy} if verbose else None
+            print(
+                _format_result(
+                    payload,
+                    as_json=output_format == "json",
+                    verbose=verbose,
+                    detail=detail,
+                )
+            )
     except KeyboardInterrupt:
         print("")
         return EXIT_OK
@@ -211,19 +218,21 @@ def main(argv: Optional[list] = None) -> int:
     run = sub.add_parser("run")
     run.add_argument("text", nargs="?", default="")
     run.add_argument("--json", dest="json_payload", default="")
+    run.add_argument("--format", choices=("text", "json"), default="text")
     run.add_argument("--purpose")
     run.add_argument("--scope")
     run.add_argument("--retention")
     run.add_argument("--consent-id")
 
-    sub.add_parser("repl")
+    repl = sub.add_parser("repl")
+    repl.add_argument("--format", choices=("text", "json"), default="text")
     revoke = sub.add_parser("revoke")
     revoke.add_argument("consent_id")
 
     args = parser.parse_args(argv)
 
     if args.cmd == "repl":
-        return _run_repl(args.audit_path, args.verbose)
+        return _run_repl(args.audit_path, args.verbose, args.format)
 
     if args.cmd == "revoke":
         revoked = revoke_consent(args.consent_id)
@@ -231,18 +240,22 @@ def main(argv: Optional[list] = None) -> int:
             print(f"revoked: {args.consent_id}")
             return EXIT_OK
         print(f"not found: {args.consent_id}")
-        return EXIT_REFUSE
+        return EXIT_POLICY
 
     if args.cmd == "run":
         if args.json_payload:
             request, error = _parse_json_payload(args.json_payload)
             if error:
-                print(error)
-                return EXIT_ERROR
+                if args.format == "json":
+                    payload = error_result(error)
+                    print(_format_result(payload, as_json=True, verbose=args.verbose))
+                else:
+                    print(error)
+                return EXIT_MALFORMED
             exit_code, output = run_once(
                 request,
                 args.audit_path,
-                json_output=True,
+                output_format=args.format,
                 verbose=args.verbose,
             )
             print(output)
@@ -261,13 +274,13 @@ def main(argv: Optional[list] = None) -> int:
         exit_code, output = run_once(
             request,
             args.audit_path,
-            json_output=False,
+            output_format=args.format,
             verbose=args.verbose,
         )
         print(output)
         return exit_code
 
-    return EXIT_ERROR
+    return EXIT_INTERNAL
 
 
 if __name__ == "__main__":

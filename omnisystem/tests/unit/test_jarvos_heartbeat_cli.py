@@ -34,7 +34,7 @@ class JarvosHeartbeatCliTest(unittest.TestCase):
             try:
                 audit_path = os.path.join(tmpdir, "audit.log")
                 exit_code, output = self._run_cli(["--audit-path", audit_path, "run", "delete all records"])
-                self.assertEqual(exit_code, heartbeat_cli.EXIT_REFUSE)
+                self.assertEqual(exit_code, heartbeat_cli.EXIT_POLICY)
                 self.assertIn("decision: REFUSE", output)
             finally:
                 os.environ.pop("OMNISYSTEM_RUNTIME_DIR", None)
