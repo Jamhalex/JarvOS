@@ -11,6 +11,7 @@ from omnisystem.packages.jarvos.registry import ActionRegistry
 
 MAX_READ_BYTES = 64 * 1024
 MAX_READ_LINES = 200
+MAX_LIST_ENTRIES = 200
 
 
 def _repo_root() -> str:
@@ -35,7 +36,8 @@ def _fs_audit_path() -> str:
 
 
 def _contains_traversal(path: str) -> bool:
-    return ".." in Path(path).parts
+    normalized = path.replace("\\", "/")
+    return ".." in Path(normalized).parts
 
 
 def _normalize_sandbox_path(path: str) -> Tuple[bool, str, str]:
@@ -44,22 +46,30 @@ def _normalize_sandbox_path(path: str) -> Tuple[bool, str, str]:
     path = path.strip()
     if not path:
         return False, "", "Missing path"
+    if "\x00" in path:
+        return False, "", "Null bytes not allowed"
+    if "~" in path:
+        return False, "", "Tilde expansion not allowed"
     if _contains_traversal(path):
         return False, "", "Path traversal not allowed"
 
     sandbox_root = _sandbox_root()
     if os.path.isabs(path):
-        candidate = os.path.abspath(path)
-    else:
-        if not (path == "sandbox" or path.startswith("sandbox/")):
-            return False, "", "Path must start with sandbox"
-        remainder = path[len("sandbox") :].lstrip("/\\")
-        candidate = os.path.abspath(os.path.join(sandbox_root, remainder))
+        return False, "", "Absolute paths not allowed"
+    normalized = path.replace("\\", "/")
+    if not (normalized == "sandbox" or normalized.startswith("sandbox/")):
+        return False, "", "Path must start with sandbox"
+    remainder = normalized[len("sandbox") :].lstrip("/")
+    candidate = os.path.abspath(os.path.join(sandbox_root, remainder))
 
     resolved = os.path.realpath(candidate)
     if os.path.commonpath([resolved, sandbox_root]) != sandbox_root:
         return False, resolved, "Path escapes sandbox"
     return True, resolved, ""
+
+
+def validate_sandbox_path(path: str) -> Tuple[bool, str, str]:
+    return _normalize_sandbox_path(path)
 
 
 def _audit_attempt(action: str, decision: str, reason: str, normalized_path: str, size: Dict[str, int]) -> None:
@@ -101,9 +111,22 @@ def list_dir_action(intent: dict, context: dict) -> dict:
         _audit_attempt("LIST_DIR", "DENY", reason, resolved, {"entries": 0})
         return {"ok": False, "reason": reason}
     entries = sorted(os.listdir(resolved))
+    total_entries = len(entries)
+    truncated = False
+    if total_entries > MAX_LIST_ENTRIES:
+        entries = entries[:MAX_LIST_ENTRIES]
+        truncated = True
     output = "\n".join(entries)
-    _audit_attempt("LIST_DIR", "ALLOW", "Listed directory", resolved, {"entries": len(entries)})
-    return {"ok": True, "output": output}
+    if truncated:
+        output = f"{output}\n... [truncated]"
+    reason = "Listed directory" if not truncated else "Listed directory (truncated)"
+    _audit_attempt("LIST_DIR", "ALLOW", reason, resolved, {"entries": len(entries)})
+    return {
+        "ok": True,
+        "output": output,
+        "output_json": entries,
+        "metadata": {"truncated": truncated, "total_entries": total_entries},
+    }
 
 
 def read_file_action(intent: dict, context: dict) -> dict:
@@ -143,7 +166,11 @@ def read_file_action(intent: dict, context: dict) -> dict:
         resolved,
         {"bytes": bytes_read, "lines": len(lines)},
     )
-    return {"ok": True, "output": output}
+    return {
+        "ok": True,
+        "output": output,
+        "metadata": {"truncated": truncated, "bytes": bytes_read, "lines": len(lines)},
+    }
 
 
 def register_filesystem_actions(registry: ActionRegistry) -> None:

@@ -6,7 +6,10 @@ import os
 from typing import Optional, Tuple
 
 from omnisystem.packages.core.consent_audit import revoke_consent
-from omnisystem.packages.jarvos.filesystem_actions import register_filesystem_actions
+from omnisystem.packages.jarvos.filesystem_actions import (
+    register_filesystem_actions,
+    validate_sandbox_path,
+)
 from omnisystem.packages.jarvos.heartbeat import HeartbeatRequest, run_heartbeat
 from omnisystem.packages.jarvos.registry import ActionRegistry
 
@@ -43,33 +46,52 @@ def _build_registry() -> ActionRegistry:
     return registry
 
 
-def _parse_command_text(text: str) -> Tuple[str, Optional[str]]:
+def _parse_command_text(text: str) -> Tuple[str, Optional[str], str]:
     normalized = " ".join((text or "").strip().split())
     if not normalized:
-        return "", None
+        return "", None, ""
     parts = normalized.split(" ", 1)
-    if len(parts) < 2:
-        return "", None
     verb = parts[0].lower()
-    path = parts[1].strip()
-    if not path:
-        return "", None
-    if path == "sandbox" or path.startswith("sandbox/"):
-        if verb == "list":
-            return "LIST_DIR", path
-        if verb == "read":
-            return "READ_FILE", path
-    return "", None
+    if verb not in {"list", "read"}:
+        return "", None, ""
+    action_type = "LIST_DIR" if verb == "list" else "READ_FILE"
+    path = parts[1].strip() if len(parts) > 1 else ""
+    ok, _, reason = validate_sandbox_path(path)
+    if not ok:
+        return action_type, path or None, reason
+    return action_type, path, ""
+
+
+def _preflight_path_error(action_type: str, params: dict) -> str:
+    if action_type not in {"LIST_DIR", "READ_FILE"}:
+        return ""
+    path = ""
+    if isinstance(params, dict):
+        path = str(params.get("path", "")).strip()
+    ok, _, reason = validate_sandbox_path(path)
+    if not ok:
+        return reason
+    return ""
 
 
 def _maybe_infer_action(request: HeartbeatRequest) -> HeartbeatRequest:
-    if request.action_type:
-        return request
-    action_type, path = _parse_command_text(request.text)
+    action_type, path, reason = _parse_command_text(request.text)
     if action_type and path:
         request.action_type = action_type
         request.params = dict(request.params or {})
         request.params["path"] = path
+    if action_type and reason:
+        request.action_type = action_type
+        request.params = dict(request.params or {})
+        request.params["preflight_error"] = reason
+        if path:
+            request.params.setdefault("path", path)
+        return request
+    if request.action_type:
+        request.params = dict(request.params or {})
+        reason = _preflight_path_error(request.action_type, request.params)
+        if reason:
+            request.params["preflight_error"] = reason
     return request
 
 
@@ -124,6 +146,9 @@ def run_once(
     json_output: bool = False,
     verbose: bool = False,
 ) -> Tuple[int, str]:
+    if json_output:
+        request.params = dict(request.params or {})
+        request.params["output_format"] = "json"
     request = _maybe_infer_action(request)
     registry = _build_registry()
     result = run_heartbeat(request, registry, audit_path)

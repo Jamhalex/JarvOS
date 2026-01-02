@@ -42,18 +42,21 @@ class JarvosFilesystemActionsTest(unittest.TestCase):
             self.assertTrue(result["ok"])
             self.assertIn("hello there", result["output"])
 
-    def test_read_file_denies_outside_sandbox(self):
+    def test_read_file_denies_traversal(self):
         with tempfile.TemporaryDirectory() as tmpdir:
             sandbox_dir = os.path.join(tmpdir, "sandbox")
             os.makedirs(sandbox_dir, exist_ok=True)
             os.environ["JARVOS_SANDBOX_DIR"] = sandbox_dir
             try:
-                result = self._call_action(filesystem_actions.read_file_action, "/etc/passwd")
+                result = self._call_action(
+                    filesystem_actions.read_file_action,
+                    "sandbox/../etc/passwd",
+                )
             finally:
                 os.environ.pop("JARVOS_SANDBOX_DIR", None)
             self.assertFalse(result["ok"])
 
-    def test_list_dir_denies_outside_sandbox(self):
+    def test_list_dir_denies_absolute_path(self):
         with tempfile.TemporaryDirectory() as tmpdir:
             sandbox_dir = os.path.join(tmpdir, "sandbox")
             os.makedirs(sandbox_dir, exist_ok=True)
@@ -63,6 +66,41 @@ class JarvosFilesystemActionsTest(unittest.TestCase):
             finally:
                 os.environ.pop("JARVOS_SANDBOX_DIR", None)
             self.assertFalse(result["ok"])
+
+    def test_symlink_escape_denied(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            sandbox_dir = os.path.join(tmpdir, "sandbox")
+            os.makedirs(sandbox_dir, exist_ok=True)
+            outside_dir = os.path.join(tmpdir, "outside")
+            os.makedirs(outside_dir, exist_ok=True)
+            link_path = os.path.join(sandbox_dir, "link")
+            os.symlink(outside_dir, link_path)
+            os.environ["JARVOS_SANDBOX_DIR"] = sandbox_dir
+            try:
+                result = self._call_action(filesystem_actions.list_dir_action, "sandbox/link")
+            finally:
+                os.environ.pop("JARVOS_SANDBOX_DIR", None)
+            self.assertFalse(result["ok"])
+
+    def test_read_file_bounds(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            sandbox_dir = os.path.join(tmpdir, "sandbox")
+            os.makedirs(sandbox_dir, exist_ok=True)
+            target = os.path.join(sandbox_dir, "big.txt")
+            line = "0123456789\n"
+            with open(target, "w", encoding="utf-8") as handle:
+                handle.write(line * (filesystem_actions.MAX_READ_LINES + 50))
+            os.environ["JARVOS_SANDBOX_DIR"] = sandbox_dir
+            try:
+                result = self._call_action(filesystem_actions.read_file_action, "sandbox/big.txt")
+            finally:
+                os.environ.pop("JARVOS_SANDBOX_DIR", None)
+            self.assertTrue(result["ok"])
+            self.assertIn("[truncated]", result["output"])
+            self.assertLessEqual(
+                len(result["output"].splitlines()),
+                filesystem_actions.MAX_READ_LINES + 2,
+            )
 
     def test_audit_written_for_allow_and_deny(self):
         with tempfile.TemporaryDirectory() as tmpdir:

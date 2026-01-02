@@ -61,7 +61,7 @@ class HeartbeatResult:
     decision: str
     reason: str
     action_type: str
-    output: str
+    output: Any
     audit_id: str
     confidence: float
     sensitivity: Dict[str, Any]
@@ -185,7 +185,14 @@ def run_heartbeat(
     action = _intent_payload(request, action_type, high_stakes)
     ok, reason = validate_action_schema(action)
     policy_detail: Dict[str, Any] = {"schema_ok": ok}
-    if not ok:
+    preflight_error = ""
+    if isinstance(request.params, dict):
+        preflight_error = str(request.params.get("preflight_error", "")).strip()
+    if preflight_error:
+        decision = "REFUSE"
+        outcome_reason = preflight_error
+        policy_detail["preflight_error"] = preflight_error
+    elif not ok:
         decision = "REFUSE"
         outcome_reason = reason
     elif not consent_provided and (high_stakes or tags):
@@ -229,7 +236,13 @@ def run_heartbeat(
             decision = "REFUSE"
             outcome_reason = execution.get("reason", "Execution refused")
         else:
-            output = str(execution.get("output", ""))
+            output_format = ""
+            if isinstance(request.params, dict):
+                output_format = str(request.params.get("output_format", ""))
+            if output_format == "json" and "output_json" in execution:
+                output = execution.get("output_json")
+            else:
+                output = execution.get("output", "")
     elif decision == "DEGRADE":
         output = "Request acknowledged but not executed (low confidence)."
     else:
