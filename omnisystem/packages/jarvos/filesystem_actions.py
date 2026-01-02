@@ -1,9 +1,12 @@
 """Sandboxed filesystem actions for JarvOS."""
 
+import json
 import os
-from datetime import datetime, timezone
+import tempfile
+import uuid
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Dict, List, Tuple
+from typing import Dict, List, Optional, Tuple
 
 from omnisystem.packages.core.kernel.audit import write_audit
 from omnisystem.packages.jarvos.registry import ActionRegistry
@@ -16,6 +19,8 @@ MAX_WRITE_BYTES = 4 * 1024
 MAX_SEARCH_FILES = 50
 MAX_SEARCH_MATCHES = 100
 MAX_SEARCH_DIRS = 200
+MAX_PREVIEW_CHARS = 200
+CHANGE_TTL_SECONDS = 10 * 60
 
 
 def _repo_root() -> str:
@@ -37,6 +42,15 @@ def _runtime_dir() -> str:
 
 def _fs_audit_path() -> str:
     return os.path.join(_runtime_dir(), "heartbeat", "filesystem_audit.log")
+
+
+def _changes_dir() -> str:
+    return os.path.join(_runtime_dir(), "changes")
+
+
+def _change_paths(change_id: str) -> Tuple[str, str]:
+    base = os.path.join(_changes_dir(), change_id)
+    return f"{base}.json", f"{base}.data"
 
 
 def _contains_traversal(path: str) -> bool:
@@ -163,6 +177,79 @@ def _format_sandbox_path(path: str) -> str:
     return f"sandbox/{relative.replace(os.sep, '/')}"
 
 
+def _preview_content(content: str) -> str:
+    if len(content) <= MAX_PREVIEW_CHARS:
+        return content
+    return f"{content[:MAX_PREVIEW_CHARS]}\n... [truncated]"
+
+
+def _cleanup_expired_changes() -> None:
+    if not os.path.isdir(_changes_dir()):
+        return
+    for name in os.listdir(_changes_dir()):
+        if not name.endswith(".json"):
+            continue
+        meta_path = os.path.join(_changes_dir(), name)
+        try:
+            with open(meta_path, "r", encoding="utf-8") as handle:
+                meta = json.load(handle)
+        except (OSError, json.JSONDecodeError):
+            continue
+        if _is_change_expired(meta):
+            change_id = meta.get("change_id", "")
+            _delete_change(change_id)
+
+
+def _is_change_expired(meta: Dict[str, object]) -> bool:
+    expires_at = str(meta.get("expires_at", "")).strip()
+    if not expires_at:
+        return True
+    try:
+        expires = datetime.fromisoformat(expires_at)
+    except ValueError:
+        return True
+    try:
+        return datetime.now(timezone.utc) >= expires
+    except TypeError:
+        return True
+
+
+def _load_change_meta(change_id: str) -> Optional[Dict[str, object]]:
+    meta_path, _ = _change_paths(change_id)
+    try:
+        with open(meta_path, "r", encoding="utf-8") as handle:
+            return json.load(handle)
+    except (OSError, json.JSONDecodeError):
+        return None
+
+
+def _load_change_content(change_id: str) -> Optional[str]:
+    _, data_path = _change_paths(change_id)
+    try:
+        with open(data_path, "r", encoding="utf-8") as handle:
+            return handle.read()
+    except OSError:
+        return None
+
+
+def _write_change(change_id: str, meta: Dict[str, object], content: str) -> None:
+    os.makedirs(_changes_dir(), exist_ok=True)
+    meta_path, data_path = _change_paths(change_id)
+    with open(data_path, "w", encoding="utf-8") as handle:
+        handle.write(content)
+    with open(meta_path, "w", encoding="utf-8") as handle:
+        json.dump(meta, handle, ensure_ascii=True)
+
+
+def _delete_change(change_id: str) -> None:
+    meta_path, data_path = _change_paths(change_id)
+    for path in (meta_path, data_path):
+        try:
+            os.remove(path)
+        except OSError:
+            continue
+
+
 def list_dir_action(intent: dict, context: dict) -> dict:
     path = _extract_path(intent, context, "list")
     ok, resolved, reason = _normalize_sandbox_path(path)
@@ -284,27 +371,52 @@ def write_file_action(intent: dict, context: dict) -> dict:
         _audit_attempt("WRITE_FILE", "DENY", reason, resolved, {"bytes": 0}, extra={"mode": mode, "truncated": False})
         return {"ok": False, "reason": reason}
 
-    open_mode = "a" if mode == "append" else "w"
-    try:
-        with open(resolved, open_mode, encoding="utf-8") as handle:
-            handle.write(content)
-    except OSError as exc:
-        reason = f"Write failed: {exc}"
-        _audit_attempt("WRITE_FILE", "DENY", reason, resolved, {"bytes": 0}, extra={"mode": mode, "truncated": False})
-        return {"ok": False, "reason": reason}
-
+    _cleanup_expired_changes()
+    change_id = uuid.uuid4().hex
+    now = datetime.now(timezone.utc)
+    expires_at = now + timedelta(seconds=CHANGE_TTL_SECONDS)
+    preview = _preview_content(content)
+    sandbox_path = _format_sandbox_path(resolved)
+    meta = {
+        "change_id": change_id,
+        "path": sandbox_path,
+        "mode": mode,
+        "bytes": len(content_bytes),
+        "created_at": now.isoformat(),
+        "expires_at": expires_at.isoformat(),
+        "caller": str(intent.get("channel", "")),
+        "session_id": str((context.get("params") or {}).get("session_id", "")),
+    }
+    _write_change(change_id, meta, content)
     _audit_attempt(
         "WRITE_FILE",
         "ALLOW",
-        "Wrote file",
+        "Staged change",
         resolved,
         {"bytes": len(content_bytes)},
-        extra={"mode": mode, "truncated": False},
+        extra={"mode": mode, "change_id": change_id},
     )
     return {
         "ok": True,
-        "output": f"Wrote {len(content_bytes)} bytes to {_format_sandbox_path(resolved)}",
-        "metadata": {"bytes_written": len(content_bytes), "mode": mode, "truncated": False},
+        "output": str(
+            {
+                "change_id": change_id,
+                "path": sandbox_path,
+                "mode": mode,
+                "bytes": len(content_bytes),
+                "preview": preview,
+                "expires_at": expires_at.isoformat(),
+            }
+        ),
+        "output_json": {
+            "change_id": change_id,
+            "path": sandbox_path,
+            "mode": mode,
+            "bytes": len(content_bytes),
+            "preview": preview,
+            "expires_at": expires_at.isoformat(),
+        },
+        "metadata": {"bytes_staged": len(content_bytes), "mode": mode, "expires_at": expires_at.isoformat()},
     }
 
 
@@ -504,13 +616,158 @@ def stat_file_action(intent: dict, context: dict) -> dict:
     return {"ok": True, "output": str(payload), "output_json": payload}
 
 
+def commit_write_action(intent: dict, context: dict) -> dict:
+    change_id = str((context.get("params") or {}).get("change_id", "")).strip()
+    if not change_id:
+        _audit_attempt("COMMIT_WRITE", "DENY", "Missing change_id", "", {"bytes": 0})
+        return {"ok": False, "reason": "Missing change_id"}
+    meta = _load_change_meta(change_id)
+    if meta and _is_change_expired(meta):
+        _delete_change(change_id)
+        _audit_attempt("COMMIT_WRITE", "DENY", "Change expired", "", {"bytes": 0}, extra={"change_id": change_id})
+        return {"ok": False, "reason": "Change expired"}
+    _cleanup_expired_changes()
+    if not meta:
+        _audit_attempt("COMMIT_WRITE", "DENY", "Change not found", "", {"bytes": 0}, extra={"change_id": change_id})
+        return {"ok": False, "reason": "Change not found"}
+    caller = str(intent.get("channel", ""))
+    session_id = str((context.get("params") or {}).get("session_id", "")).strip()
+    meta_session = str(meta.get("session_id", "")).strip()
+    if not meta_session:
+        _audit_attempt(
+            "COMMIT_WRITE",
+            "DENY",
+            "Missing session binding",
+            "",
+            {"bytes": 0},
+            extra={"change_id": change_id},
+        )
+        return {"ok": False, "reason": "Missing session binding"}
+    if not session_id or session_id != meta_session:
+        _audit_attempt("COMMIT_WRITE", "DENY", "Session mismatch", "", {"bytes": 0}, extra={"change_id": change_id})
+        return {"ok": False, "reason": "Session mismatch"}
+    if caller != str(meta.get("caller", "")):
+        _audit_attempt("COMMIT_WRITE", "DENY", "Caller mismatch", "", {"bytes": 0}, extra={"change_id": change_id})
+        return {"ok": False, "reason": "Caller mismatch"}
+    path = str(meta.get("path", ""))
+    mode = str(meta.get("mode", "write")).lower()
+    content = _load_change_content(change_id)
+    if content is None:
+        _audit_attempt("COMMIT_WRITE", "DENY", "Staged content missing", "", {"bytes": 0}, extra={"change_id": change_id})
+        return {"ok": False, "reason": "Staged content missing"}
+    ok, resolved, reason = _normalize_sandbox_path(path)
+    if not ok:
+        _audit_attempt("COMMIT_WRITE", "DENY", reason, resolved, {"bytes": 0}, extra={"change_id": change_id})
+        return {"ok": False, "reason": reason}
+    parent_dir = os.path.dirname(resolved)
+    if not os.path.exists(parent_dir):
+        reason = "Parent directory does not exist"
+        _audit_attempt("COMMIT_WRITE", "DENY", reason, resolved, {"bytes": 0}, extra={"change_id": change_id})
+        return {"ok": False, "reason": reason}
+    if not os.path.isdir(parent_dir):
+        reason = "Parent path is not a directory"
+        _audit_attempt("COMMIT_WRITE", "DENY", reason, resolved, {"bytes": 0}, extra={"change_id": change_id})
+        return {"ok": False, "reason": reason}
+    if os.path.exists(resolved) and os.path.isdir(resolved):
+        reason = "Path is a directory"
+        _audit_attempt("COMMIT_WRITE", "DENY", reason, resolved, {"bytes": 0}, extra={"change_id": change_id})
+        return {"ok": False, "reason": reason}
+    content_bytes = content.encode("utf-8", "strict")
+    if len(content_bytes) > MAX_WRITE_BYTES:
+        reason = "Content exceeds max bytes"
+        _audit_attempt("COMMIT_WRITE", "DENY", reason, resolved, {"bytes": 0}, extra={"change_id": change_id})
+        return {"ok": False, "reason": reason}
+    try:
+        if mode == "append":
+            with open(resolved, "a", encoding="utf-8") as handle:
+                handle.write(content)
+        else:
+            fd, tmp_path = tempfile.mkstemp(prefix=".jarvos_tmp_", dir=parent_dir)
+            try:
+                with os.fdopen(fd, "w", encoding="utf-8") as handle:
+                    handle.write(content)
+                os.replace(tmp_path, resolved)
+            finally:
+                try:
+                    if os.path.exists(tmp_path):
+                        os.remove(tmp_path)
+                except OSError:
+                    pass
+    except OSError as exc:
+        reason = f"Write failed: {exc}"
+        _audit_attempt("COMMIT_WRITE", "DENY", reason, resolved, {"bytes": 0}, extra={"change_id": change_id})
+        return {"ok": False, "reason": reason}
+    _delete_change(change_id)
+    _audit_attempt(
+        "COMMIT_WRITE",
+        "ALLOW",
+        "Committed change",
+        resolved,
+        {"bytes": len(content_bytes)},
+        extra={"mode": mode, "change_id": change_id},
+    )
+    return {
+        "ok": True,
+        "output": f"Committed {len(content_bytes)} bytes to {_format_sandbox_path(resolved)}",
+        "metadata": {"bytes_written": len(content_bytes), "mode": mode, "change_id": change_id},
+    }
+
+
+def rollback_write_action(intent: dict, context: dict) -> dict:
+    change_id = str((context.get("params") or {}).get("change_id", "")).strip()
+    if not change_id:
+        _audit_attempt("ROLLBACK_WRITE", "DENY", "Missing change_id", "", {"bytes": 0})
+        return {"ok": False, "reason": "Missing change_id"}
+    meta = _load_change_meta(change_id)
+    if meta and _is_change_expired(meta):
+        _delete_change(change_id)
+        _audit_attempt("ROLLBACK_WRITE", "DENY", "Change expired", "", {"bytes": 0}, extra={"change_id": change_id})
+        return {"ok": False, "reason": "Change expired"}
+    _cleanup_expired_changes()
+    if not meta:
+        _audit_attempt("ROLLBACK_WRITE", "DENY", "Change not found", "", {"bytes": 0}, extra={"change_id": change_id})
+        return {"ok": False, "reason": "Change not found"}
+    caller = str(intent.get("channel", ""))
+    session_id = str((context.get("params") or {}).get("session_id", "")).strip()
+    meta_session = str(meta.get("session_id", "")).strip()
+    if not meta_session:
+        _audit_attempt(
+            "ROLLBACK_WRITE",
+            "DENY",
+            "Missing session binding",
+            "",
+            {"bytes": 0},
+            extra={"change_id": change_id},
+        )
+        return {"ok": False, "reason": "Missing session binding"}
+    if not session_id or session_id != meta_session:
+        _audit_attempt("ROLLBACK_WRITE", "DENY", "Session mismatch", "", {"bytes": 0}, extra={"change_id": change_id})
+        return {"ok": False, "reason": "Session mismatch"}
+    if caller != str(meta.get("caller", "")):
+        _audit_attempt("ROLLBACK_WRITE", "DENY", "Caller mismatch", "", {"bytes": 0}, extra={"change_id": change_id})
+        return {"ok": False, "reason": "Caller mismatch"}
+    _delete_change(change_id)
+    _audit_attempt("ROLLBACK_WRITE", "ALLOW", "Rolled back change", "", {"bytes": 0}, extra={"change_id": change_id})
+    return {"ok": True, "output": f"Rolled back change {change_id}"}
+
+
 def register_filesystem_actions(registry: ActionRegistry) -> None:
     registry.register("LIST_DIR", list_dir_action, "List a sandbox directory (list <path>)")
     registry.register("READ_FILE", read_file_action, "Read a sandbox text file (read <path>)")
     registry.register(
         "WRITE_FILE",
         write_file_action,
-        "Write or append text to a sandbox file (write <path> <text> | append <path> <text>)",
+        "Stage a sandbox write (write <path> <text> | append <path> <text>)",
+    )
+    registry.register(
+        "COMMIT_WRITE",
+        commit_write_action,
+        "Commit a staged write (commit <change_id>)",
+    )
+    registry.register(
+        "ROLLBACK_WRITE",
+        rollback_write_action,
+        "Rollback a staged write (rollback <change_id>)",
     )
     registry.register(
         "SEARCH_TEXT",

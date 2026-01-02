@@ -3,6 +3,7 @@
 import argparse
 import json
 import os
+import uuid
 from typing import Optional, Tuple
 
 from omnisystem.packages.core.consent_audit import revoke_consent
@@ -11,6 +12,7 @@ from omnisystem.packages.jarvos.filesystem_actions import (
     validate_sandbox_path,
 )
 from omnisystem.packages.jarvos.heartbeat import HeartbeatRequest, run_heartbeat
+from omnisystem.packages.jarvos.llm_router import parse_llm_plan, run_llm_router
 from omnisystem.packages.jarvos.output_schema import error_result, result_from_heartbeat
 from omnisystem.packages.jarvos.registry import ActionRegistry, build_help_action
 
@@ -19,6 +21,7 @@ EXIT_OK = 0
 EXIT_POLICY = 2
 EXIT_MALFORMED = 3
 EXIT_INTERNAL = 4
+_SESSION_ID: Optional[str] = None
 
 
 def _runtime_dir() -> str:
@@ -30,6 +33,19 @@ def _runtime_dir() -> str:
 
 def _default_audit_path() -> str:
     return os.path.join(_runtime_dir(), "heartbeat", "audit.log")
+
+def _session_id() -> str:
+    global _SESSION_ID
+    if _SESSION_ID:
+        return _SESSION_ID
+    _SESSION_ID = os.environ.get("OMNISYSTEM_SESSION_ID") or uuid.uuid4().hex
+    return _SESSION_ID
+
+
+def _attach_session_id(request: HeartbeatRequest) -> HeartbeatRequest:
+    request.params = dict(request.params or {})
+    request.params.setdefault("session_id", _session_id())
+    return request
 
 
 def _build_registry() -> ActionRegistry:
@@ -101,6 +117,16 @@ def _parse_command_text(text: str) -> Tuple[str, Optional[dict], str]:
         if not ok:
             return "STAT_FILE", {"path": path}, reason
         return "STAT_FILE", {"path": path}, ""
+    if verb == "commit":
+        change_id = remainder.strip()
+        if not change_id:
+            return "COMMIT_WRITE", {"change_id": ""}, "Missing change_id"
+        return "COMMIT_WRITE", {"change_id": change_id}, ""
+    if verb == "rollback":
+        change_id = remainder.strip()
+        if not change_id:
+            return "ROLLBACK_WRITE", {"change_id": ""}, "Missing change_id"
+        return "ROLLBACK_WRITE", {"change_id": change_id}, ""
     if verb == "help":
         if remainder:
             return "HELP", {}, "Unexpected arguments"
@@ -201,6 +227,7 @@ def run_once(
         request.params = dict(request.params or {})
         request.params["output_format"] = "json"
     request = _maybe_infer_action(request)
+    request = _attach_session_id(request)
     registry = _build_registry()
     try:
         result = run_heartbeat(request, registry, audit_path)
@@ -235,6 +262,7 @@ def _run_repl(audit_path: str, verbose: bool, output_format: str) -> int:
             if output_format == "json":
                 request.params = dict(request.params or {})
                 request.params["output_format"] = "json"
+            request = _attach_session_id(request)
             try:
                 result = run_heartbeat(request, registry, audit_path)
             except Exception as exc:
@@ -266,6 +294,8 @@ def main(argv: Optional[list] = None) -> int:
     run.add_argument("text", nargs="?", default="")
     run.add_argument("--json", dest="json_payload", default="")
     run.add_argument("--format", choices=("text", "json"), default="text")
+    run.add_argument("--llm", action="store_true", help="Route input through the LLM planner")
+    run.add_argument("--llm-plan-file", default="", help="Load a proposed plan JSON from file")
     run.add_argument("--purpose")
     run.add_argument("--scope")
     run.add_argument("--retention")
@@ -290,6 +320,64 @@ def main(argv: Optional[list] = None) -> int:
         return EXIT_POLICY
 
     if args.cmd == "run":
+        if args.llm:
+            plan = None
+            if args.llm_plan_file:
+                try:
+                    with open(args.llm_plan_file, "r", encoding="utf-8") as handle:
+                        plan = parse_llm_plan(handle.read())
+                except (OSError, ValueError) as exc:
+                    payload = error_result(f"Invalid plan file: {exc}")
+                    print(_format_result(payload, as_json=True, verbose=args.verbose))
+                    return EXIT_MALFORMED
+            if args.json_payload:
+                request, error = _parse_json_payload(args.json_payload)
+                if error:
+                    if args.format == "json":
+                        payload = error_result(error)
+                        print(_format_result(payload, as_json=True, verbose=args.verbose))
+                    else:
+                        print(error)
+                    return EXIT_MALFORMED
+                user_input = request.text
+                base_request = request
+            else:
+                consent_provided = any(
+                    value is not None
+                    for value in (args.purpose, args.scope, args.retention, args.consent_id)
+                )
+                user_input = args.text
+                base_request = HeartbeatRequest(
+                    text=user_input,
+                    purpose=args.purpose or "user command",
+                    scope=args.scope or "local.command",
+                    retention=args.retention or "session",
+                    consent_id=args.consent_id or "",
+                    consent_provided=consent_provided,
+                )
+            base_request.params = dict(base_request.params or {})
+            base_request.params.setdefault("session_id", _session_id())
+            registry = _build_registry()
+            tools = registry.list_action_info()
+            try:
+                payload = run_llm_router(
+                    user_input=user_input,
+                    registry=registry,
+                    audit_path=args.audit_path,
+                    base_request=base_request,
+                    tools=tools,
+                    plan=plan,
+                )
+            except Exception as exc:
+                payload = error_result(f"LLM plan error: {exc}")
+                print(_format_result(payload, as_json=True, verbose=args.verbose))
+                return EXIT_INTERNAL
+            print(json.dumps(payload, ensure_ascii=True, indent=2))
+            return {
+                "ALLOW": EXIT_OK,
+                "REFUSE": EXIT_POLICY,
+                "DEGRADE": EXIT_POLICY,
+            }.get(payload.get("decision", ""), EXIT_INTERNAL)
         if args.json_payload:
             request, error = _parse_json_payload(args.json_payload)
             if error:

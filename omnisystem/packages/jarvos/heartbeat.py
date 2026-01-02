@@ -168,6 +168,11 @@ def run_heartbeat(
     state = load_state()
     normalized = normalize_input(request.text)
     action_type = _choose_action_type(normalized, request.action_type)
+    if action_type == "WRITE_FILE" and isinstance(request.params, dict):
+        path = str(request.params.get("path", "")).strip()
+        mode = str(request.params.get("mode", "write")).strip().lower()
+        verb = "append" if mode == "append" else "write"
+        normalized = f"{verb} {path} [redacted]".strip()
     sensitivity = classify_text(normalized)
     tags = sensitivity.get("tags") or []
     consent_provided = request.consent_provided or bool(request.consent_id)

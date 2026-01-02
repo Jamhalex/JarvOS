@@ -129,6 +129,7 @@ class JarvosFilesystemActionsTest(unittest.TestCase):
             sandbox_dir = os.path.join(tmpdir, "sandbox")
             os.makedirs(sandbox_dir, exist_ok=True)
             os.environ["JARVOS_SANDBOX_DIR"] = sandbox_dir
+            os.environ["OMNISYSTEM_RUNTIME_DIR"] = tmpdir
             try:
                 result = filesystem_actions.write_file_action(
                     {},
@@ -136,10 +137,11 @@ class JarvosFilesystemActionsTest(unittest.TestCase):
                 )
             finally:
                 os.environ.pop("JARVOS_SANDBOX_DIR", None)
+                os.environ.pop("OMNISYSTEM_RUNTIME_DIR", None)
             self.assertTrue(result["ok"])
             target = os.path.join(sandbox_dir, "note.txt")
-            with open(target, "r", encoding="utf-8") as handle:
-                self.assertEqual(handle.read(), "hello")
+            self.assertFalse(os.path.exists(target))
+            self.assertIn("change_id", result["output_json"])
 
     def test_write_file_denies_outside_sandbox(self):
         with tempfile.TemporaryDirectory() as tmpdir:
@@ -240,6 +242,8 @@ class JarvosFilesystemActionsTest(unittest.TestCase):
         result = handler({}, {"input": "", "params": {}})
         self.assertTrue(result["ok"])
         self.assertIn("WRITE_FILE", result["output"])
+        self.assertIn("COMMIT_WRITE", result["output"])
+        self.assertIn("ROLLBACK_WRITE", result["output"])
         self.assertIn("SEARCH_TEXT", result["output"])
         self.assertIn("STAT_FILE", result["output"])
 
