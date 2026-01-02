@@ -72,11 +72,13 @@ class JarvosWakeIntegrationTest(unittest.TestCase):
                     context=context,
                 )
 
+                os.environ["OMNISYSTEM_API_URL"] = "https://127.0.0.1:7811"
                 response = respond(QueryRequest(query="COOKIE_ACCEPTED", context={"source": "agent_smith"}))
                 audit = _request("GET", "https://127.0.0.1:7811/audit", context=context)
                 entries = audit.get("entries") or []
                 self.assertTrue(any(e.get("entry_id") == response.audit_id for e in entries))
             finally:
+                os.environ.pop("OMNISYSTEM_API_URL", None)
                 server.terminate()
                 server.wait(timeout=3)
 

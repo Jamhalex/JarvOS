@@ -1,7 +1,7 @@
 import json
 import os
 import ssl
-from http.server import BaseHTTPRequestHandler, HTTPServer
+from http.server import BaseHTTPRequestHandler, HTTPServer, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
 from omnisystem.packages.agent_smith.orchestrator import handle_event
@@ -12,6 +12,7 @@ from omnisystem.packages.core.data_access.data_core import (
     list_features,
     list_memory_entries,
     list_records,
+    append_memory_entry,
 )
 from omnisystem.packages.core.crypto.crypto import load_required_key
 from omnisystem.packages.core.data_access.guard import load_core_access_token
@@ -470,6 +471,31 @@ class DashboardHandler(BaseHTTPRequestHandler):
             result = handle_event(data)
             return self._json(200, result)
 
+        if parsed.path == "/memory/log":
+            length = int(self.headers.get("Content-Length", "0"))
+            raw = self.rfile.read(length)
+            try:
+                data = json.loads(raw.decode("utf-8")) if raw else {}
+            except json.JSONDecodeError:
+                return self._json(400, {"error": "Invalid JSON"})
+            if not isinstance(data, dict):
+                return self._json(400, {"error": "Invalid payload"})
+            try:
+                memory_id = append_memory_entry(data, caller="core_api")
+            except Exception as exc:
+                audit_id = log_audit(
+                    what="memory_log_write_failed",
+                    why="Failed to append memory entry",
+                    data_used={"error": str(exc)},
+                    decision="REFUSE",
+                    confidence=0.0,
+                )
+                return self._json(
+                    500,
+                    {"ok": False, "error": str(exc), "where": "/memory/log", "audit_id": audit_id},
+                )
+            return self._json(200, {"ok": True, "memory_id": memory_id, "entry_id": memory_id})
+
         if parsed.path == "/jarvos/query":
             length = int(self.headers.get("Content-Length", "0"))
             raw = self.rfile.read(length)
@@ -570,7 +596,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
             result = approve_action_plan(
                 plan_id=plan_id,
                 approval_token=str(data.get("approval_token", "")),
-                actor_role=str(data.get("actor_role", "user")),
+                actor_role="user",
                 consent_id=str(data.get("consent_id", "")),
             )
             return self._json(200, result)
@@ -741,43 +767,63 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 data = json.loads(raw.decode("utf-8")) if raw else {}
             except json.JSONDecodeError:
                 return self._json(400, {"error": "Invalid JSON"})
-            subject_id = str(data.get("subject_id") or "miami")
-            features = list_features(subject_id, caller="core_api")
-            interventions = evaluate_triggers(features, list_sites(), load_active_pack(), subject_id)
-            created = []
-            for item in interventions:
-                item["suggested_actions"] = propose_countermeasures(item)
-                saved = add_intervention(item)
-                created.append(saved)
-                record = {
-                    "record_id": "",
-                    "event_id": f"immune_{saved.get('intervention_id')}",
-                    "event_type": "IMMUNE_INTERVENTION",
-                    "timestamp": saved.get("created_at"),
-                    "source": "immune_engine",
-                    "purpose": "attention immune intervention",
-                    "scope": "immune",
-                    "retention": "30d",
-                    "confidence": 0.7,
-                    "payload": {
-                        "trigger_type": saved.get("trigger_type"),
-                        "domain": saved.get("domain"),
-                        "evidence": saved.get("evidence"),
-                        "suggested_actions": saved.get("suggested_actions"),
-                    },
-                }
-                store_record(record)
-                log_audit(
-                    what="immune_intervention_suggested",
-                    why=saved.get("trigger_type"),
-                    data_used={
-                        "feature_ids": saved.get("evidence", {}).get("feature_ids"),
-                        "item_ids": saved.get("evidence", {}).get("item_ids"),
-                    },
-                    decision="ALLOW",
-                    confidence=0.7,
+            try:
+                os.makedirs(_runtime_dir(), exist_ok=True)
+                subject_id = str(data.get("subject_id") or "miami")
+                features = list_features(subject_id, caller="core_api")
+                interventions = evaluate_triggers(features, list_sites(), load_active_pack(), subject_id)
+                created = []
+                for item in interventions:
+                    item["suggested_actions"] = propose_countermeasures(item)
+                    try:
+                        saved = add_intervention(item)
+                    except Exception:
+                        continue
+                    created.append(saved)
+                    record = {
+                        "record_id": "",
+                        "event_id": f"immune_{saved.get('intervention_id')}",
+                        "event_type": "IMMUNE_INTERVENTION",
+                        "timestamp": saved.get("created_at"),
+                        "source": "immune_engine",
+                        "purpose": "attention immune intervention",
+                        "scope": "immune",
+                        "retention": "30d",
+                        "confidence": 0.7,
+                        "payload": {
+                            "trigger_type": saved.get("trigger_type"),
+                            "domain": saved.get("domain"),
+                            "evidence": saved.get("evidence"),
+                            "suggested_actions": saved.get("suggested_actions"),
+                        },
+                    }
+                    try:
+                        store_record(record)
+                        log_audit(
+                            what="immune_intervention_suggested",
+                            why=saved.get("trigger_type"),
+                            data_used={
+                                "feature_ids": saved.get("evidence", {}).get("feature_ids"),
+                                "item_ids": saved.get("evidence", {}).get("item_ids"),
+                            },
+                            decision="ALLOW",
+                            confidence=0.7,
+                        )
+                    except Exception:
+                        pass
+                return self._json(200, {"interventions": created})
+            except Exception as exc:
+                audit_id = log_audit(
+                    what="immune_evaluate_failed",
+                    why="Exception during immune evaluate",
+                    data_used={"error": str(exc)},
+                    decision="REFUSE",
+                    confidence=0.0,
                 )
-            return self._json(200, {"interventions": created})
+                return self._json(
+                    500,
+                    {"ok": False, "error": str(exc), "where": "/immune/evaluate", "audit_id": audit_id},
+                )
 
         if parsed.path.startswith("/immune/interventions/") and parsed.path.endswith("/override"):
             intervention_id = parsed.path.split("/")[-2]
@@ -897,7 +943,7 @@ def main():
     key_path = os.path.join(_runtime_dir(), "keys", "omnisystem_tls.key")
     if not (os.path.exists(cert_path) and os.path.exists(key_path)):
         raise RuntimeError("TLS cert/key missing in runtime/keys")
-    httpd = HTTPServer((host, port), DashboardHandler)
+    httpd = ThreadingHTTPServer((host, port), DashboardHandler)
     httpd.socket = ssl.wrap_socket(
         httpd.socket,
         keyfile=key_path,

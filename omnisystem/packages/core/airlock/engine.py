@@ -354,6 +354,7 @@ def execute_action_plan(plan_id: str, actor_role: str = "user") -> Dict[str, Any
         action = payload.get("action") or {}
         domain = str(payload.get("domain") or "")
         state = apply_countermeasure(action, domain)
+        result = {"status": "COMPLETED", "state": state}
         update_intervention(payload.get("intervention_id", ""), {"status": "APPLIED"})
         log_audit(
             what="immune_countermeasure_applied",

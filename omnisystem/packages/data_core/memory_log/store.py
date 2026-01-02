@@ -44,7 +44,8 @@ def append_memory_entry(
     entry: Dict[str, Any], access_token: str = "", caller: str = "core"
 ) -> str:
     require_access(access_token, "write", "data_core.memory_log", caller, {"type": entry.get("type")})
-    entry_id = entry.get("memory_id") or uuid.uuid4().hex
+    entry_id = entry.get("entry_id") or entry.get("memory_id") or uuid.uuid4().hex
+    entry["entry_id"] = entry_id
     entry["memory_id"] = entry_id
     if not entry.get("timestamp"):
         entry["timestamp"] = datetime.now(timezone.utc).isoformat()

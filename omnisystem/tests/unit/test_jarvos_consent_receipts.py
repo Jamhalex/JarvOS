@@ -32,7 +32,7 @@ class JarvosConsentReceiptsTest(unittest.TestCase):
                     consent_provided=True,
                 )
                 run_heartbeat(request, self._registry(), os.path.join(tmpdir, "audit.log"))
-                consent_path = os.path.join(tmpdir, "consent", "consent.jsonl")
+                consent_path = os.path.join(tmpdir, "consent.jsonl")
                 self.assertTrue(os.path.exists(consent_path))
                 with open(consent_path, "r", encoding="utf-8") as handle:
                     entry = json.loads(handle.readline())

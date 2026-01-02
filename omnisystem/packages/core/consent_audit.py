@@ -2,7 +2,7 @@ import json
 import os
 import uuid
 from datetime import datetime, timezone
-from typing import Any, Dict
+from typing import Any, Dict, Optional
 
 
 def _runtime_dir() -> str:
@@ -11,18 +11,13 @@ def _runtime_dir() -> str:
         os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "..", ".runtime")),
     )
 
-def _consent_dir() -> str:
-    return os.path.join(_runtime_dir(), "consent")
-
-
 def _consent_path() -> str:
-    return os.path.join(_consent_dir(), "consent.jsonl")
+    return os.path.join(_runtime_dir(), "consent.jsonl")
 
 
 def _ensure_runtime() -> str:
     runtime_dir = _runtime_dir()
     os.makedirs(runtime_dir, exist_ok=True)
-    os.makedirs(_consent_dir(), exist_ok=True)
     return runtime_dir
 
 
@@ -98,8 +93,10 @@ def log_audit(
     confidence: float,
     user_visible: bool = True,
     deletable: bool = True,
+    metadata: Optional[Dict[str, Any]] = None,
+    entry_id: Optional[str] = None,
 ) -> str:
-    entry_id = uuid.uuid4().hex
+    entry_id = entry_id or uuid.uuid4().hex
     entry: Dict[str, Any] = {
         "entry_id": entry_id,
         "what": what,
@@ -110,6 +107,8 @@ def log_audit(
         "user_visible": user_visible,
         "deletable": deletable,
     }
+    if metadata is not None:
+        entry["metadata"] = metadata
     runtime_dir = _ensure_runtime()
     path = os.path.join(runtime_dir, "audit.jsonl")
     with open(path, "a", encoding="utf-8") as f:

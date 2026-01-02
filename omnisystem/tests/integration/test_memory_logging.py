@@ -54,6 +54,7 @@ class MemoryLoggingIntegrationTest(unittest.TestCase):
             if not ready:
                 self.skipTest("Local HTTP server not reachable in this environment.")
             os.environ["OMNISYSTEM_RUNTIME_DIR"] = runtime_dir
+            os.environ["OMNISYSTEM_API_URL"] = "https://127.0.0.1:7817"
             event = {
                 "event_id": "evt_mem_1",
                 "event_type": "COOKIE_ACCEPTED",
@@ -78,6 +79,7 @@ class MemoryLoggingIntegrationTest(unittest.TestCase):
             self.assertTrue("QUERY" in types)
             self.assertTrue("COOKIE_ACCEPTED" in types)
         finally:
+            os.environ.pop("OMNISYSTEM_API_URL", None)
             server.terminate()
             server.wait(timeout=3)
 

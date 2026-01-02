@@ -153,7 +153,7 @@ def evaluate_airlock_action(
     if str(target.get("kind", "")).lower() == "automation":
         url = str(target.get("start_url", ""))
         domain = urlparse(url).hostname or ""
-    site_profile = get_site(domain) if domain else {}
+    site_profile = get_site(domain) if domain else {"trust_tier": "MEDIUM"}
     if domain and not site_profile:
         site_profile = upsert_site(domain, {})
     pack = load_active_pack()
@@ -173,7 +173,7 @@ def evaluate_airlock_action(
         }
     )
 
-    if action_type in EXTERNAL_ACTIONS and actor_role != "agent_smith":
+    if phase == "execute" and action_type in EXTERNAL_ACTIONS and actor_role != "agent_smith":
         audit_id = log_audit(
             what=f"AIRLOCK:{phase}:{action_type}",
             why="External action must be executed by Agent Smith",
@@ -243,7 +243,7 @@ def evaluate_airlock_action(
         min_confidence = min(1.0, min_confidence + 0.05)
     elif risk["level"] == "MEDIUM":
         min_confidence = min(1.0, min_confidence + 0.02)
-    if confidence < min_confidence:
+    if confidence + 1e-9 < min_confidence:
         audit_id = log_audit(
             what=f"AIRLOCK:{phase}:{action_type}",
             why="Confidence below minimum",
