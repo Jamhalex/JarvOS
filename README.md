@@ -94,6 +94,13 @@ Start the API server:
 python3 omnisystem/packages/core/interfaces/api/server.py
 ```
 
+## Branches & Releases
+MVP freeze and lab branches are managed by convention:
+- MVP: `git checkout release/mvp-openhouse`
+- Start an experiment: `git checkout -b exp/<topic> lab/experiments`
+- Return to lab: `git checkout lab/experiments`
+- Return to main: `git checkout main`
+
 Grant data consent (for actions that declare data_sources):
 ```
 ./omnisystem/packages/core/clients/jarvos.py consent grant --data-source calendar --action-name FOCUS_START --purpose "start focus" --scope focus --retention-seconds 3600 --from watch
