@@ -12,6 +12,7 @@ from omnisystem.packages.core.consent_audit import (
     is_consent_valid,
     log_audit,
 )
+from omnisystem.packages.core.experiments.frankenstein import kill_switch_engaged
 from omnisystem.packages.core.kernel.action_gate import HIGH_STAKES_ACTIONS
 from omnisystem.packages.core.kernel.audit import write_audit
 from omnisystem.packages.core.kernel.policy import HIGH_STAKES_EVENTS, PolicyEngine, evaluate_event
@@ -165,6 +166,34 @@ def run_heartbeat(
     audit_path: str,
 ) -> HeartbeatResult:
     """Run a single heartbeat turn and return the outcome."""
+    if kill_switch_engaged():
+        audit_id = log_audit(
+            what="KILL_SWITCH",
+            why="Kill switch engaged",
+            data_used={"source": "heartbeat", "action_type": request.action_type},
+            decision="PAUSE",
+            confidence=1.0,
+        )
+        state_update = {
+            "turn": int(load_state().get("turn", 0)) + 1,
+            "last_input": normalize_input(request.text),
+            "last_action_type": "KILL_SWITCH",
+            "last_decision": "PAUSED",
+            "last_audit_id": audit_id,
+        }
+        persist_state(state_update)
+        return HeartbeatResult(
+            decision="REFUSE",
+            reason="Kill switch engaged; system paused.",
+            action_type="KILL_SWITCH",
+            output="Kill switch engaged. System paused.",
+            audit_id=audit_id,
+            confidence=1.0,
+            high_stakes=False,
+            sanctuary_hit=False,
+            sensitivity={"tags": [], "confidence": 0.0},
+            policy={"kill_switch": True},
+        )
     state = load_state()
     normalized = normalize_input(request.text)
     action_type = _choose_action_type(normalized, request.action_type)

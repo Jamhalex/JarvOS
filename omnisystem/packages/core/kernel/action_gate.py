@@ -2,6 +2,7 @@ from typing import Dict, List
 from urllib.parse import urlparse
 
 from omnisystem.packages.core.consent_audit import get_consent, is_consent_valid, log_audit
+from omnisystem.packages.core.experiments.frankenstein import kill_switch_engaged
 from omnisystem.packages.core.kernel.policy import SANCTUARY_CATEGORIES
 from omnisystem.packages.core.policy.allowlist import is_allowed
 from omnisystem.packages.core.policy.packs.loader import load_active_pack
@@ -41,6 +42,16 @@ def evaluate_action(action_request: Dict, actor_role: str = "jarvos") -> Dict:
     params = action_request.get("params") or {}
     mode = get_mode()
     overrides = apply_mode_overrides({"mode": mode})
+
+    if kill_switch_engaged():
+        audit_id = log_audit(
+            what=f"ACTION:{action_type}",
+            why="Kill switch engaged",
+            data_used={"action_type": action_type},
+            decision="REFUSE",
+            confidence=confidence,
+        )
+        return {"decision": "REFUSE", "reason": "Kill switch engaged", "audit_id": audit_id}
 
     if not consent_id or not is_consent_valid(consent_id):
         audit_id = log_audit(
@@ -172,6 +183,16 @@ def evaluate_airlock_action(
             "sanctuary_hit": False,
         }
     )
+
+    if kill_switch_engaged():
+        audit_id = log_audit(
+            what=f"AIRLOCK:{phase}:{action_type}",
+            why="Kill switch engaged",
+            data_used={"action_type": action_type, "phase": phase},
+            decision="REFUSE",
+            confidence=confidence,
+        )
+        return {"decision": "REFUSE", "reason": "Kill switch engaged", "audit_id": audit_id}
 
     if phase == "execute" and action_type in EXTERNAL_ACTIONS and actor_role != "agent_smith":
         audit_id = log_audit(

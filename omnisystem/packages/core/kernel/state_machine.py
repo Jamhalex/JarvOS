@@ -8,6 +8,7 @@ from typing import Callable, Dict, List, Optional, Tuple
 
 from omnisystem.packages.core.consent_audit import log_audit
 from omnisystem.packages.core.data_access.guard import load_core_access_token
+from omnisystem.packages.core.experiments.frankenstein import kill_switch_engaged
 from omnisystem.packages.core.kernel.policy_gate import PolicyGate
 from omnisystem.packages.data_core.store import store_record
 
@@ -472,6 +473,31 @@ class StateMachine:
         self.source = source
         self.snapshot = _ensure_snapshot_fields(load_snapshot())
         self.policy_gate = PolicyGate(STATE_DEFINITIONS)
+        self._apply_kill_switch()
+
+    def _apply_kill_switch(self) -> bool:
+        if not kill_switch_engaged():
+            return False
+        if self.snapshot.get("current_state") == "PAUSED" and self.snapshot.get("context", {}).get("paused"):
+            return True
+        previous_state = self.snapshot.get("current_state")
+        next_snapshot = _deepcopy(self.snapshot)
+        next_snapshot["state_history"] = list(next_snapshot.get("state_history", [])) + [previous_state]
+        next_snapshot["last_valid_state"] = previous_state
+        next_snapshot["current_state"] = "PAUSED"
+        if not isinstance(next_snapshot.get("context"), dict):
+            next_snapshot["context"] = {}
+        next_snapshot["context"]["paused"] = True
+        persist_snapshot(next_snapshot)
+        self.snapshot = next_snapshot
+        log_audit(
+            what="KILL_SWITCH",
+            why="Kill switch engaged",
+            data_used={"previous_state": previous_state},
+            decision="PAUSE",
+            confidence=1.0,
+        )
+        return True
 
     def apply_event(self, event: dict) -> dict:
         if not isinstance(event, dict):
@@ -491,6 +517,8 @@ class StateMachine:
                 raise TransitionError("event_id required for external events")
         event_id = str(event_id)
         self.snapshot = _ensure_snapshot_fields(load_snapshot())
+        if self._apply_kill_switch():
+            return _deepcopy(self.snapshot)
         dedup = self.snapshot["event_dedup_index"]
         entry = dedup.get(event_id)
         if entry:
@@ -620,6 +648,8 @@ class StateMachine:
         self.enforce_read("state_snapshot")
         snapshot = _ensure_snapshot_fields(load_snapshot())
         self.snapshot = snapshot
+        self._apply_kill_switch()
+        snapshot = self.snapshot
         state = snapshot.get("current_state")
         return {
             "current_state": state,

@@ -19,6 +19,7 @@ from omnisystem.packages.core.data_access.data_core import (
 )
 from omnisystem.packages.core.crypto.crypto import load_required_key
 from omnisystem.packages.core.data_access.guard import load_core_access_token
+from omnisystem.packages.core.experiments.frankenstein import log_experiment_flags
 from omnisystem.packages.core.airlock.engine import (
     approve_action_plan,
     cancel_action_plan,
@@ -1307,6 +1308,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
 def main():
     host = "127.0.0.1"
     port = int(os.environ.get("OMNISYSTEM_PORT", "7788"))
+    log_experiment_flags(source="data_core_api")
     load_core_access_token()
     load_required_key(os.path.join(_runtime_dir(), "keys", "data_core.key"))
     cert_path = os.path.join(_runtime_dir(), "keys", "omnisystem_tls.crt")
