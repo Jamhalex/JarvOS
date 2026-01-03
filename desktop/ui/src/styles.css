@@ -70,7 +70,8 @@ main {
 
 input,
 select,
-button {
+button,
+textarea {
   font: inherit;
   padding: 8px 10px;
   border-radius: 8px;
@@ -132,6 +133,49 @@ label {
   flex-direction: column;
   gap: 6px;
   margin-top: 8px;
+}
+
+.frankenstein-panel textarea {
+  resize: vertical;
+  min-height: 120px;
+}
+
+.frankenstein-status {
+  display: grid;
+  gap: 4px;
+  font-size: 13px;
+  color: var(--muted);
+  margin-bottom: 8px;
+}
+
+.frankenstein-warning {
+  background: #f6f0e8;
+  border: 1px dashed var(--border);
+  border-radius: 10px;
+  padding: 8px 10px;
+  font-size: 12px;
+  color: var(--muted);
+  margin: 8px 0 6px;
+}
+
+.frankenstein-response {
+  margin-top: 12px;
+  display: grid;
+  gap: 8px;
+}
+
+.frankenstein-meta {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.frankenstein-proposal {
+  background: #111;
+  color: #f2f2f2;
+  padding: 10px;
+  border-radius: 8px;
+  min-height: 140px;
+  white-space: pre-wrap;
 }
 
 .onboarding {

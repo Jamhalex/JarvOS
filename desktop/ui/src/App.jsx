@@ -7,6 +7,7 @@ import ConsentPanel from "./components/ConsentPanel.jsx";
 import ModelPanel from "./components/ModelPanel.jsx";
 import SettingsPanel from "./components/SettingsPanel.jsx";
 import Onboarding from "./components/Onboarding.jsx";
+import FrankensteinPanel from "./components/FrankensteinPanel.jsx";
 
 const SETTINGS_KEY = "jarvos_settings";
 const ONBOARDED_KEY = "jarvos_onboarded";
@@ -314,6 +315,7 @@ export default function App() {
         <p>Unified desktop workflow for Airlock, Consent, and Audit.</p>
       </header>
       <main>
+        <FrankensteinPanel api={api} apiUrl={apiUrl} />
         <ChatPanel
           chatLog={chatLog}
           chatInput={chatInput}

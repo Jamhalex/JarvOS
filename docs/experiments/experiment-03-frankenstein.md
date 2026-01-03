@@ -8,7 +8,7 @@ provocando fallos controlados, midiendo latencia, fallos y concurrencia, sin toc
 - Frankenstein Mode: `OMNISYSTEM_EXPERIMENT=frankenstein`.
 - CLI directa: `python -m omnisystem.tools.frankenstein`.
 - Propuestas LLM locales (solo si Ollama esta disponible).
-- Instrumentacion ligera de eventos y fallos en `sandbox/frankenstein_metrics.jsonl`.
+- Instrumentacion ligera de eventos y fallos en `sandbox/logs/frankenstein.jsonl`.
 
 ## Que se considera "romper" y como medirlo
 - Errores de transicion o eventos invalidos: medidos en la tasa de fallos.
@@ -26,5 +26,14 @@ provocando fallos controlados, midiendo latencia, fallos y concurrencia, sin toc
 - Verificar `OMNISYSTEM_EXPERIMENT=frankenstein` antes de generar propuestas LLM.
 - No ejecutar acciones irreversibles sin `--confirm`.
 - Mantener la auditoria activa (audit.jsonl).
-- Revisar `sandbox/frankenstein_metrics.jsonl` para fallos y latencias.
+- Revisar `sandbox/logs/frankenstein.jsonl` para fallos y latencias.
 - Documentar cualquier ruptura con contexto (evento, latencia, motivo).
+
+## Como probar manualmente
+- Backend:
+  `OMNISYSTEM_EXPERIMENT=frankenstein .venv/bin/python -m omnisystem.tools.lab_server`
+- Frontend:
+  `cd desktop/ui && export VITE_OMNISYSTEM_API_URL="http://127.0.0.1:8000" && npm run dev`
+- Curl:
+  `curl -s http://127.0.0.1:8000/health`
+  `curl -s -X POST http://127.0.0.1:8000/api/intent -H 'Content-Type: application/json' -d '{"intent":"diagnostica estado y propone pasos seguros"}'`
