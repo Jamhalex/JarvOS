@@ -10,6 +10,10 @@ npm install
 npm run dev
 ```
 
+This starts the Vite dev server from `desktop/ui` and loads the UI from
+`http://localhost:5173` (never `file://`). If you see a Vite 403 allowlist error,
+restart the dev server and ensure the UI is served over HTTP.
+
 ## Build
 
 ```bash

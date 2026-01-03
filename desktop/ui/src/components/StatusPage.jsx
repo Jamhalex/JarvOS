@@ -25,6 +25,7 @@ export default function StatusPage() {
   const [effectsAvailable, setEffectsAvailable] = useState(true);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [demoMode, setDemoMode] = useState(false);
   const [autoRefresh, setAutoRefresh] = useState(false);
 
   const api = useMemo(() => createReadOnlyApiClient(apiUrl), [apiUrl]);
@@ -34,6 +35,90 @@ export default function StatusPage() {
     setApiUrl(baseUrl);
     setApiSource(baseUrl);
   }, []);
+
+  const formatTimestamp = (value) => {
+    try {
+      return value.toLocaleString("es-ES", {
+        dateStyle: "medium",
+        timeStyle: "short",
+      });
+    } catch (err) {
+      return "";
+    }
+  };
+
+  const buildDemoData = () => {
+    const now = new Date();
+    const stamp = formatTimestamp(now);
+    const minutesAgo = (mins) => formatTimestamp(new Date(now.getTime() - mins * 60000));
+    const statusMock = {
+      state: "OPERATIONAL",
+      message: "Todo se ve estable y listo para operar cuando el core esté activo.",
+      safety: "SEGURO",
+      operational_truth: {
+        doing: ["Monitoreo continuo", "Registro de decisiones", "Confirmar contexto"],
+        not_doing: ["Ejecutar acciones reales"],
+        cannot_do: ["Modificar el sistema", "Cambiar archivos"],
+      },
+      pending_effects_count: 1,
+      timestamp: stamp,
+    };
+    const auditMock = [
+      {
+        timestamp: minutesAgo(2),
+        type: "Revisión de contexto",
+        decision: "Aprobado",
+        actor_type: "Sistema",
+        actor_id: "JarvOS",
+        reason: "Estado estable para continuar.",
+      },
+      {
+        timestamp: minutesAgo(6),
+        type: "Solicitud de informe",
+        decision: "Registrado",
+        actor_type: "Usuario",
+        actor_id: "Operador",
+        reason: "Se pidió una vista general.",
+      },
+      {
+        timestamp: minutesAgo(10),
+        type: "Chequeo de seguridad",
+        decision: "Aprobado",
+        actor_type: "Sistema",
+        actor_id: "JarvOS",
+        reason: "Sin riesgos detectados.",
+      },
+      {
+        timestamp: minutesAgo(14),
+        type: "Preparar resumen",
+        decision: "En espera",
+        actor_type: "Sistema",
+        actor_id: "JarvOS",
+        reason: "Esperando confirmación.",
+      },
+      {
+        timestamp: minutesAgo(18),
+        type: "Registro de actividad",
+        decision: "Registrado",
+        actor_type: "Sistema",
+        actor_id: "JarvOS",
+        reason: "Actividad normal.",
+      },
+      {
+        timestamp: minutesAgo(23),
+        type: "Inicio de sesión",
+        decision: "Aprobado",
+        actor_type: "Usuario",
+        actor_id: "Operador",
+        reason: "Acceso validado.",
+      },
+    ];
+    const effectsMock = [
+      { effect_id: "fx-demo-01", effect_name: "Preparar reporte", status: "pendiente" },
+      { effect_id: "fx-demo-02", effect_name: "Validar datos", status: "pendiente" },
+    ].slice(0, Math.max(0, Math.min(3, 2)));
+    return { status: statusMock, audit: auditMock, effects: effectsMock };
+  };
 
   const fetchStatus = async (base) => {
     const target = base || apiUrl;
@@ -45,10 +130,20 @@ export default function StatusPage() {
       api.get("/api/audit?limit=7"),
       api.get("/api/effects?limit=10"),
     ]);
-    if (!statusRes.ok) {
-      setError(`Backend no está corriendo en ${target}. Inicia JarvOS Core.`);
+    const backendOk = statusRes.ok && auditRes.ok;
+    if (!backendOk) {
+      setDemoMode(true);
+      const demo = buildDemoData();
+      setStatus(demo.status);
+      setAudit(demo.audit);
+      setEffects(demo.effects);
+      setEffectsAvailable(true);
+      setError("");
+      setLoading(false);
+      return;
     }
-    setStatus(statusRes.ok ? statusRes.data : null);
+    setDemoMode(false);
+    setStatus(statusRes.data);
     setAudit(auditRes.ok && Array.isArray(auditRes.data) ? auditRes.data : []);
     if (effectsRes.ok) {
       const pending = effectsRes.data?.pending || [];
@@ -87,15 +182,40 @@ export default function StatusPage() {
     <div className="status-page">
       <header>
         <h1>Open House · Live State Dashboard</h1>
+        {demoMode ? (
+          <div className="demo-banner">
+            MODO DEMO (SIMULACIÓN) — Backend no disponible
+          </div>
+        ) : null}
+        <div className="experiment-banner">
+          <strong>Experimento:</strong> Este experimento elimina las restricciones
+          del Open House para explorar el frontend al máximo, incluso con mocks,
+          animaciones o visualizaciones avanzadas, siempre sin tocar el core.
+        </div>
         <p className="note">
           Vista solo lectura. No ejecuta acciones. No modifica el sistema.
         </p>
         <p className="hint">Fuente: {textOr(apiSource, "no configurado")}</p>
+        <p className="hint">
+          Conexión:{" "}
+          <span className={demoMode ? "connection-pill demo" : "connection-pill real"}>
+            {demoMode ? "DEMO" : "REAL"}
+          </span>
+        </p>
       </header>
       <section className="status-actions">
         <button onClick={() => fetchStatus()} disabled={!apiUrl || loading}>
           {loading ? "Cargando..." : "Actualizar"}
         </button>
+        {demoMode ? (
+          <button
+            className="retry-button"
+            onClick={() => fetchStatus()}
+            disabled={!apiUrl || loading}
+          >
+            Reintentar conectar
+          </button>
+        ) : null}
         <button
           className={autoRefresh ? "toggle-on" : "toggle-off"}
           onClick={() => setAutoRefresh((prev) => !prev)}
@@ -106,6 +226,13 @@ export default function StatusPage() {
       </section>
       {error ? <div className="status-error">{error}</div> : null}
       <main className="status-grid">
+        {demoMode ? (
+          <section className="panel status-educational">
+            <h2>Vista previa</h2>
+            <p>Esto es lo que verás cuando JarvOS esté activo.</p>
+            <p>Los datos mostrados aquí son simulados para darte contexto.</p>
+          </section>
+        ) : null}
         <section className="panel">
           <h2>Estado actual</h2>
           {loading && !status ? (
@@ -113,7 +240,7 @@ export default function StatusPage() {
           ) : (
             <>
               <div className="status-state">
-                {textOr(status?.state, "RESTRICTED")}
+                {textOr(status?.state, "SIN DATOS")}
               </div>
               <div className="status-message">
                 {textOr(status?.message, "Estado no disponible.")}

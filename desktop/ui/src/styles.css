@@ -55,6 +55,12 @@ main {
   color: var(--accent);
 }
 
+.status-educational p {
+  margin: 6px 0 0;
+  color: var(--muted);
+  line-height: 1.4;
+}
+
 .row {
   display: flex;
   gap: 8px;
@@ -235,6 +241,31 @@ label {
   font-size: 30px;
 }
 
+.status-page .experiment-banner {
+  margin: 10px 0 6px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1px solid #d2b089;
+  background: linear-gradient(120deg, #fff4e6, #f7e2c6);
+  color: #5a3a16;
+  font-size: 13px;
+  line-height: 1.4;
+  box-shadow: 0 10px 20px rgba(210, 176, 137, 0.2);
+}
+
+.status-page .demo-banner {
+  margin: 12px 0 8px;
+  padding: 14px 16px;
+  border-radius: 14px;
+  border: 2px solid #a13a2f;
+  background: linear-gradient(120deg, #ffe8e4, #ffd0c7);
+  color: #6e1f16;
+  font-weight: 700;
+  letter-spacing: 0.3px;
+  text-transform: uppercase;
+  box-shadow: 0 12px 24px rgba(161, 58, 47, 0.2);
+}
+
 .status-page .note {
   margin: 6px 0 0;
   color: var(--ink);
@@ -247,11 +278,47 @@ label {
   color: var(--muted);
 }
 
+.connection-pill {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.4px;
+  text-transform: uppercase;
+  margin-left: 6px;
+}
+
+.connection-pill.real {
+  background: #e4f3e8;
+  color: #1e5c33;
+  border: 1px solid #9dd1ad;
+}
+
+.connection-pill.demo {
+  background: #ffe8e4;
+  color: #7a2f26;
+  border: 1px solid #d7a29b;
+}
+
 .status-actions {
   display: flex;
   gap: 12px;
   padding: 0 32px 12px;
   flex-wrap: wrap;
+}
+
+.retry-button {
+  background: #f0d8d4;
+  color: #6e1f16;
+  border: 1px solid #d2a39a;
+  font-size: 12px;
+  padding: 6px 10px;
+}
+
+.retry-button:disabled {
+  background: #e5d9d7;
+  color: #8a6d68;
 }
 
 .status-error {

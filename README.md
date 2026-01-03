@@ -94,6 +94,18 @@ Start the API server:
 python3 omnisystem/packages/core/interfaces/api/server.py
 ```
 
+## Laboratory & Experiments
+Create a new experiment:
+```
+git checkout laboratory
+git checkout -b experiment-02-drivebox
+```
+
+Return to the laboratory base:
+```
+git checkout laboratory
+```
+
 Grant data consent (for actions that declare data_sources):
 ```
 ./omnisystem/packages/core/clients/jarvos.py consent grant --data-source calendar --action-name FOCUS_START --purpose "start focus" --scope focus --retention-seconds 3600 --from watch

@@ -6,7 +6,12 @@ export default defineConfig({
   plugins: [react()],
   server: {
     fs: {
-      allow: [path.resolve(__dirname, "../shared")],
+      strict: true,
+      allow: [
+        __dirname,
+        path.resolve(__dirname, ".."),
+        path.resolve(__dirname, "../shared"),
+      ],
     },
   },
 });
