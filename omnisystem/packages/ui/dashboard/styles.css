@@ -221,6 +221,50 @@ input {
   margin-bottom: 12px;
 }
 
+.truth {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid rgba(27, 26, 23, 0.1);
+  color: var(--muted);
+}
+
+.truth h3 {
+  margin: 0 0 8px;
+  font-size: 14px;
+  letter-spacing: 0.6px;
+  text-transform: uppercase;
+  color: var(--ink);
+}
+
+.table-wrap {
+  overflow-x: auto;
+}
+
+.audit-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+
+.audit-table th,
+.audit-table td {
+  text-align: left;
+  padding: 8px;
+  border-bottom: 1px solid rgba(27, 26, 23, 0.1);
+}
+
+.audit-table th {
+  color: var(--muted);
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.4px;
+  font-size: 11px;
+}
+
+.audit-table tbody tr:nth-child(even) {
+  background: #f9f4ec;
+}
+
 .hint {
   color: var(--muted);
   margin-top: -6px;

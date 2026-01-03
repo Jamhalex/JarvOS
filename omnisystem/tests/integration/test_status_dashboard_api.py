@@ -66,6 +66,7 @@ class StatusDashboardApiIntegrationTest(unittest.TestCase):
                 "safety",
                 "pending_effects_count",
                 "pending_effects_sample",
+                "operational_truth",
                 "timestamp",
                 "version",
                 "policy",
@@ -90,9 +91,13 @@ class StatusDashboardApiIntegrationTest(unittest.TestCase):
                 _request_raw("PUT", f"{base}/api/audit?limit=1", context=context)
             self.assertEqual(err.exception.code, 405)
 
+            with self.assertRaises(urllib.error.HTTPError) as err:
+                _request_raw("DELETE", f"{base}/api/audit?limit=1", context=context)
+            self.assertEqual(err.exception.code, 405)
+
             code, body = _request_text(f"{base}/status", context=context)
             self.assertEqual(code, 200)
-            self.assertIn("Solo lectura", body)
+            self.assertIn("Vista solo lectura", body)
         finally:
             httpd.shutdown()
             os.environ.pop("OMNISYSTEM_RUNTIME_DIR", None)

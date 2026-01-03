@@ -218,6 +218,7 @@ def _status_payload(machine: StateMachine) -> dict:
             "safety": "ATTENTION",
             "pending_effects_count": 0,
             "pending_effects_sample": [],
+            "operational_truth": {"doing": [], "not_doing": [], "cannot_do": []},
             "timestamp": datetime.now(timezone.utc).isoformat(),
             "version": _version(),
             "policy": {"memory": "restricted", "automation": "restricted", "external_models": "restricted"},
@@ -234,12 +235,19 @@ def _status_payload(machine: StateMachine) -> dict:
         policy["external_models"] = str(limits.get("external_models_policy", "unknown"))
     except PermissionError:
         policy = {"memory": "restricted", "automation": "restricted", "external_models": "restricted"}
+    definition = (machine.policy_gate.state_definitions or {}).get(state, {})
+    operational_truth = {
+        "doing": sorted(definition.get("allowed_actions") or []),
+        "not_doing": sorted(definition.get("denied_actions") or []),
+        "cannot_do": [],
+    }
     return {
         "state": state,
         "message": _state_message(state),
         "safety": safety,
         "pending_effects_count": len(pending),
         "pending_effects_sample": pending[:5],
+        "operational_truth": operational_truth,
         "timestamp": datetime.now(timezone.utc).isoformat(),
         "version": _version(),
         "policy": policy,

@@ -4,6 +4,13 @@ function textOr(value, fallback = "-") {
   return value === undefined || value === null || value === "" ? fallback : value;
 }
 
+function listOr(value) {
+  if (!Array.isArray(value) || value.length === 0) {
+    return "ninguna";
+  }
+  return value.join(", ");
+}
+
 async function api(path) {
   const res = await fetch(path, { method: "GET" });
   if (!res.ok) {
@@ -13,19 +20,24 @@ async function api(path) {
 }
 
 function renderStatus(status) {
-  const state = textOr(status.state, "RESTRICTED");
+  const safeStatus = status || {};
+  const state = textOr(safeStatus.state, "RESTRICTED");
   const stateEl = qs("#state-value");
   stateEl.textContent = state;
   stateEl.classList.toggle("state-alert", state === "ERROR_SAFE" || state === "REVOKED");
-  qs("#state-message").textContent = textOr(status.message, "Estado no disponible.");
-  qs("#state-safety").textContent = textOr(status.safety, "ATTENTION");
-  qs("#state-pending").textContent = textOr(status.pending_effects_count, 0);
-  qs("#state-version").textContent = textOr(status.version, "unknown");
-  qs("#state-timestamp").textContent = textOr(status.timestamp, "-");
+  qs("#state-message").textContent = textOr(safeStatus.message, "Estado no disponible.");
+  qs("#state-safety").textContent = textOr(safeStatus.safety, "ATTENTION");
+  qs("#state-pending").textContent = textOr(safeStatus.pending_effects_count, 0);
+  qs("#state-version").textContent = textOr(safeStatus.version, "unknown");
+  qs("#state-timestamp").textContent = textOr(safeStatus.timestamp, "-");
+  const truth = safeStatus.operational_truth || {};
+  qs("#truth-doing").textContent = listOr(truth.doing);
+  qs("#truth-not-doing").textContent = listOr(truth.not_doing);
+  qs("#truth-cannot-do").textContent = listOr(truth.cannot_do);
 }
 
 function renderEffects(effects) {
-  const pending = effects.pending || [];
+  const pending = (effects && effects.pending) || [];
   if (!pending.length) {
     qs("#effects-list").innerHTML = "<div class=\"empty\">Sin efectos pendientes.</div>";
     return;
@@ -47,25 +59,25 @@ function renderEffects(effects) {
 }
 
 function renderAudit(entries) {
-  const list = entries || [];
+  const list = Array.isArray(entries) ? entries : [];
+  const emptyEl = qs("#audit-empty");
+  const rowsEl = qs("#audit-rows");
   if (!list.length) {
-    qs("#audit-list").innerHTML = "<div class=\"empty\">Sin eventos auditados.</div>";
+    rowsEl.innerHTML = "";
+    emptyEl.style.display = "block";
     return;
   }
-  qs("#audit-list").innerHTML = list
+  emptyEl.style.display = "none";
+  rowsEl.innerHTML = list
     .map((entry) => {
       return `
-        <div class="list-item">
-          <div><strong>${textOr(entry.type, "Evento")}</strong> - ${textOr(
-        entry.decision,
-        "-"
-      )}</div>
-          <div class="meta">Actor: ${textOr(entry.actor_type)} / ${textOr(
-        entry.actor_id
-      )}</div>
-          <div class="meta">Hora: ${textOr(entry.timestamp, "-")}</div>
-          <div class="meta">Motivo: ${textOr(entry.reason, "-")}</div>
-        </div>
+        <tr>
+          <td>${textOr(entry.timestamp, "-")}</td>
+          <td>${textOr(entry.type, "Evento")}</td>
+          <td>${textOr(entry.decision, "-")}</td>
+          <td>${textOr(entry.actor_type)} / ${textOr(entry.actor_id)}</td>
+          <td>${textOr(entry.reason, "-")}</td>
+        </tr>
       `;
     })
     .join("");
@@ -84,7 +96,8 @@ async function refresh() {
   } catch (err) {
     qs("#state-message").textContent = "Estado no disponible.";
     qs("#effects-list").innerHTML = "<div class=\"empty\">Sin datos.</div>";
-    qs("#audit-list").innerHTML = "<div class=\"empty\">Sin datos.</div>";
+    qs("#audit-rows").innerHTML = "";
+    qs("#audit-empty").style.display = "block";
   }
 }
 

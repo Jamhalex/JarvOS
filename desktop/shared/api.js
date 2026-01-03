@@ -51,9 +51,23 @@ export function createApiClient(baseUrl) {
   };
 }
 
-export function defaultApiUrl() {
+export function createReadOnlyApiClient(baseUrl) {
+  const urlFor = (path) => buildUrl(baseUrl, path);
+  return {
+    get: (path) => fetchJson(urlFor(path), { method: "GET" }),
+  };
+}
+
+export function resolveApiUrl(configUrl = "") {
   if (typeof window !== "undefined" && window.__OMNISYSTEM_API_URL__) {
     return window.__OMNISYSTEM_API_URL__;
   }
-  return "https://127.0.0.1:7788";
+  if (configUrl) {
+    return configUrl;
+  }
+  const envUrl =
+    typeof import.meta !== "undefined" && import.meta.env
+      ? import.meta.env.VITE_OMNISYSTEM_API_URL
+      : "";
+  return envUrl || "http://127.0.0.1:8000";
 }

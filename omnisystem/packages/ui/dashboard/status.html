@@ -12,7 +12,7 @@
         <span class="sigil">◎</span>
         <div>
           <h1>JarvOS Live State</h1>
-          <p>Solo lectura. No ejecuta acciones.</p>
+          <p>Vista solo lectura. No ejecuta acciones.</p>
         </div>
       </div>
     </header>
@@ -29,6 +29,12 @@
             <div><strong>Version:</strong> <span id="state-version">-</span></div>
             <div><strong>Actualizado:</strong> <span id="state-timestamp">-</span></div>
           </div>
+          <div class="truth">
+            <h3>Verdad operativa</h3>
+            <div><strong>Doing:</strong> <span id="truth-doing">-</span></div>
+            <div><strong>Not doing:</strong> <span id="truth-not-doing">-</span></div>
+            <div><strong>Cannot do:</strong> <span id="truth-cannot-do">-</span></div>
+          </div>
           <button id="refresh-btn">Actualizar</button>
         </div>
 
@@ -41,7 +47,21 @@
         <div class="card">
           <h2>Auditoria reciente</h2>
           <p class="hint">Registro de decisiones mas recientes.</p>
-          <div id="audit-list" class="list"></div>
+          <div class="table-wrap">
+            <table class="audit-table">
+              <thead>
+                <tr>
+                  <th>Hora</th>
+                  <th>Tipo</th>
+                  <th>Decision</th>
+                  <th>Actor</th>
+                  <th>Motivo</th>
+                </tr>
+              </thead>
+              <tbody id="audit-rows"></tbody>
+            </table>
+          </div>
+          <div id="audit-empty" class="empty">Sin eventos auditados.</div>
         </div>
       </section>
     </main>

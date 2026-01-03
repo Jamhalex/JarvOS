@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { createApiClient } from "../../shared/api.js";
+import { createApiClient, resolveApiUrl } from "../../shared/api.js";
 import ChatPanel from "./components/ChatPanel.jsx";
 import AirlockPanel from "./components/AirlockPanel.jsx";
 import AuditPanel from "./components/AuditPanel.jsx";
@@ -33,10 +33,6 @@ async function loadConfigFile() {
   } catch (err) {
     return {};
   }
-}
-
-function devFallbackUrl() {
-  return import.meta.env.DEV ? "http://127.0.0.1:7811" : "";
 }
 
 function safePortFromUrl(url) {
@@ -85,21 +81,17 @@ export default function App() {
     const boot = async () => {
       const saved = loadLocalSettings();
       const config = await loadConfigFile();
-      const globalUrl =
-        typeof window !== "undefined" ? window.__OMNISYSTEM_API_URL__ : "";
-      const baseUrl = globalUrl || config.apiUrl || devFallbackUrl();
-      const nextUrl = globalUrl ? baseUrl : saved.apiUrl || baseUrl;
+      const baseUrl = resolveApiUrl(config.apiUrl);
+      const nextUrl = saved.apiUrl || baseUrl;
       setApiUrl(nextUrl);
       setPort(saved.port || safePortFromUrl(nextUrl));
       setInsecureTls(Boolean(saved.insecureTls));
-      if (globalUrl) {
-        setSettingsHint("Using host-provided API URL.");
-      } else if (saved.apiUrl) {
+      if (saved.apiUrl) {
         setSettingsHint("Using saved API URL override.");
       } else if (config.apiUrl) {
         setSettingsHint("Using config.json for API URL.");
-      } else if (nextUrl) {
-        setSettingsHint("Using dev fallback API URL.");
+      } else if (baseUrl) {
+        setSettingsHint("Using environment API URL.");
       } else {
         setSettingsHint("Set the API URL to begin.");
       }
