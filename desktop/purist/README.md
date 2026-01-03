@@ -27,17 +27,15 @@ Edit config in `~/.config/jarvos/daemon.env` and restart the service.
 
 ## Client UI
 
+The shared UI lives in `desktop/ui`.
+
 ```bash
-cd desktop/purist/client
+cd desktop/ui
 npm install
 npm run dev
 ```
 
-The client reads:
-
-- `public/config.json` at runtime
-- `VITE_OMNISYSTEM_API_URL` at build time
-- `localStorage` overrides from the Settings panel
+Edit `desktop/ui/public/config.json` to point at the daemon API URL.
 
 ## Notes
 

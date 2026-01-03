@@ -1,11 +1,20 @@
 # JarvOS Desktop - Electron MVP
 
 This is the fastest ship option. Electron launches the local JarvOS API server
-and renders a desktop UI that talks only to the HTTP API.
+and renders the shared desktop UI (`desktop/ui`) that talks only to the HTTP API.
 
 ## Run
 
 ```bash
+cd desktop/ui
+npm install
+npm run dev
+```
+
+In another terminal:
+
+```bash
+cd desktop/electron
 npm install
 npm run dev
 ```
@@ -18,14 +27,13 @@ npm run build
 
 ## Settings
 
-The Settings panel saves to Electron user data:
+The Settings panel stores local UI state, and `setApiUrl()` updates Electron's
+stored API URL:
 
 - API URL (defaults to `https://127.0.0.1:7788`)
 - Runtime dir (`OMNISYSTEM_RUNTIME_DIR`)
 - Port (`OMNISYSTEM_PORT`)
 - Insecure TLS toggle (dev only)
-
-Changing port/runtime dir requires a backend restart from the Settings panel.
 
 ## Environment variables
 
@@ -33,6 +41,15 @@ Changing port/runtime dir requires a backend restart from the Settings panel.
 - `OMNISYSTEM_PORT`: API port.
 - `OMNISYSTEM_PYTHON`: python executable (default: `python`).
 - `OMNISYSTEM_OLLAMA_COMMAND`: Ollama command path (default: `ollama`).
+- `JARVOS_ELECTRON_MANAGED_BACKEND=0`: connect to an already-running API.
+
+## Security posture
+
+- `contextIsolation: true`, `nodeIntegration: false`, `sandbox: true`.
+- `enableRemoteModule: false`.
+- Navigation/new-window requests are blocked; external URLs are opened via `shell.openExternal`.
+- The preload only exposes `getApiUrl()` and `setApiUrl()` plus a preload-set
+  `window.__OMNISYSTEM_API_URL__`.
 
 ## Troubleshooting
 

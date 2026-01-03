@@ -18,7 +18,10 @@ from omnisystem.packages.core.reputation.store import add_tos_flags, increment_t
 from omnisystem.packages.core.modes.state import get_mode
 from omnisystem.packages.core.data_access.data_core import append_memory_entry, store_record
 from omnisystem.packages.core.data_access.ingestion import ingest_folder
+from omnisystem.packages.core.kernel import state_machine as sm
 from omnisystem.packages.core.kernel.policy import evaluate_event
+
+_STATE_MACHINE_EVENTS = {transition["event"] for transition in sm.TRANSITIONS}
 
 
 def _inventory_zip(path: str) -> Dict[str, Any]:
@@ -102,6 +105,24 @@ def handle_event(event: Any) -> Dict[str, Any]:
         e = event
     else:
         e = event_from_dict(event)
+
+    if e.event_type in _STATE_MACHINE_EVENTS:
+        # This path is intentionally blocked outside the state machine.
+        audit_id = log_audit(
+            what=f"AGENT_SMITH_EVENT_BLOCKED:{e.event_type}",
+            why="State transitions must be handled by the JarvOS state machine",
+            data_used={"event_id": e.event_id, "event_type": e.event_type},
+            decision="REFUSE",
+            confidence=e.confidence,
+        )
+        return {
+            "status": "rejected",
+            "decision": "REFUSE",
+            "consent_id": None,
+            "audit_id": audit_id,
+            "stored_id": None,
+            "message": "State transition events must be routed to the state machine.",
+        }
 
     mode = get_mode()
 

@@ -195,3 +195,49 @@ input {
     padding: 20px;
   }
 }
+
+.status-page .topbar {
+  gap: 8px;
+}
+
+.status-grid {
+  display: grid;
+  gap: 16px;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+}
+
+.state-value {
+  font-size: 28px;
+  font-weight: 700;
+  margin: 8px 0;
+}
+
+.state-alert {
+  text-transform: uppercase;
+}
+
+.state-message {
+  color: var(--muted);
+  margin-bottom: 12px;
+}
+
+.hint {
+  color: var(--muted);
+  margin-top: -6px;
+}
+
+.list {
+  display: grid;
+  gap: 10px;
+}
+
+.list-item {
+  padding: 10px;
+  border-radius: 12px;
+  background: #f9f4ec;
+}
+
+.empty {
+  color: var(--muted);
+  font-style: italic;
+}

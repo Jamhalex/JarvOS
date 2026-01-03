@@ -17,8 +17,7 @@
     "files": [
       "main.js",
       "preload.js",
-      "renderer/**/*",
-      "../shared/api.js"
+      "../ui/dist/**/*"
     ]
   }
 }

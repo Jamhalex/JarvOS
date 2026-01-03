@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>JarvOS Live State</title>
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body class="status-page">
+    <header class="topbar">
+      <div class="brand">
+        <span class="sigil">◎</span>
+        <div>
+          <h1>JarvOS Live State</h1>
+          <p>Solo lectura. No ejecuta acciones.</p>
+        </div>
+      </div>
+    </header>
+
+    <main class="content">
+      <section class="status-grid">
+        <div class="card">
+          <h2>Estado</h2>
+          <div id="state-value" class="state-value">-</div>
+          <div id="state-message" class="state-message">Estado no disponible.</div>
+          <div class="meta">
+            <div><strong>Seguridad:</strong> <span id="state-safety">-</span></div>
+            <div><strong>Efectos pendientes:</strong> <span id="state-pending">-</span></div>
+            <div><strong>Version:</strong> <span id="state-version">-</span></div>
+            <div><strong>Actualizado:</strong> <span id="state-timestamp">-</span></div>
+          </div>
+          <button id="refresh-btn">Actualizar</button>
+        </div>
+
+        <div class="card">
+          <h2>Efectos pendientes</h2>
+          <p class="hint">Lista corta de efectos aun no confirmados.</p>
+          <div id="effects-list" class="list"></div>
+        </div>
+
+        <div class="card">
+          <h2>Auditoria reciente</h2>
+          <p class="hint">Registro de decisiones mas recientes.</p>
+          <div id="audit-list" class="list"></div>
+        </div>
+      </section>
+    </main>
+
+    <script src="/status.js"></script>
+  </body>
+</html>

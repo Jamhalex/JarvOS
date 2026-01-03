@@ -3,6 +3,7 @@ import os
 import ssl
 import subprocess
 import shutil
+from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, HTTPServer, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
@@ -51,6 +52,7 @@ from omnisystem.packages.core.policy.packs.loader import (
 from omnisystem.packages.core.reputation.store import delete_site, get_site, list_sites, upsert_site
 from omnisystem.packages.core.modes.state import get_mode, set_mode
 from omnisystem.packages.core.kernel.action_gate import evaluate_action
+from omnisystem.packages.core.kernel.state_machine import StateMachine
 from omnisystem.packages.core.policy.recommendations import generate_recommendations
 from omnisystem.packages.jarvos.twin.builder import build_twin
 from omnisystem.packages.jarvos.actions import (
@@ -122,9 +124,15 @@ def _get_item(record_id: str) -> dict:
 
 
 def _static_root() -> str:
-    return os.path.abspath(
-        os.path.join(os.path.dirname(__file__), "..", "..", "..", "ui", "dashboard")
-    )
+    base = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", ".."))
+    candidates = [
+        os.path.join(base, "ui", "dashboard"),
+        os.path.join(base, "packages", "ui", "dashboard"),
+    ]
+    for path in candidates:
+        if os.path.exists(path):
+            return path
+    return candidates[-1]
 
 
 def _ollama_command() -> str:
@@ -173,6 +181,109 @@ def _ollama_list_models() -> list:
         return models
     except Exception:
         return []
+
+
+def _version() -> str:
+    root = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "..", ".."))
+    path = os.path.join(root, "VERSION")
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            return f.read().strip()
+    except Exception:
+        return "unknown"
+
+
+def _state_message(state: str) -> str:
+    messages = {
+        "INIT": "System initialized, awaiting authority confirmation.",
+        "AUTHORITY_CONFIRMED": "Authority confirmed; limits pending.",
+        "LIMITS_DEFINED": "Limits defined; awaiting relation mode.",
+        "RELATION_MODE_SET": "Relation mode set; minimal core available.",
+        "MINIMAL_CORE_ACTIVE": "Minimal core active.",
+        "OPERATIONAL": "Operational within agreed limits.",
+        "PAUSED": "System paused by human decision.",
+        "REVOKED": "Consent revoked; system locked.",
+        "ERROR_SAFE": "Safety mode active due to inconsistency.",
+    }
+    return messages.get(state, "State unavailable.")
+
+
+def _status_payload(machine: StateMachine) -> dict:
+    try:
+        status = machine.get_system_status()
+    except PermissionError:
+        return {
+            "state": "RESTRICTED",
+            "message": "Access restricted by policy.",
+            "safety": "ATTENTION",
+            "pending_effects_count": 0,
+            "pending_effects_sample": [],
+            "timestamp": datetime.now(timezone.utc).isoformat(),
+            "version": _version(),
+            "policy": {"memory": "restricted", "automation": "restricted", "external_models": "restricted"},
+        }
+    state = status.get("current_state", "UNKNOWN")
+    pending = status.get("pending_effects", [])
+    safety = "ATTENTION" if state in ("ERROR_SAFE", "REVOKED") else "OK"
+    policy = {"memory": "unknown", "automation": "unknown", "external_models": "unknown"}
+    try:
+        machine.policy_gate.enforce_read(state, "limits_policy")
+        limits = (machine.snapshot.get("context") or {}).get("limits") or {}
+        policy["memory"] = str(limits.get("memory_policy", "unknown"))
+        policy["automation"] = str(limits.get("automation_policy", "unknown"))
+        policy["external_models"] = str(limits.get("external_models_policy", "unknown"))
+    except PermissionError:
+        policy = {"memory": "restricted", "automation": "restricted", "external_models": "restricted"}
+    return {
+        "state": state,
+        "message": _state_message(state),
+        "safety": safety,
+        "pending_effects_count": len(pending),
+        "pending_effects_sample": pending[:5],
+        "timestamp": datetime.now(timezone.utc).isoformat(),
+        "version": _version(),
+        "policy": policy,
+    }
+
+
+def _audit_payload(machine: StateMachine, limit: int) -> list:
+    try:
+        entries = machine.get_audit_tail(limit)
+    except PermissionError:
+        return []
+    out = []
+    for entry in entries:
+        data_used = entry.get("data_used") or {}
+        actor = data_used.get("actor") or {}
+        out.append(
+            {
+                "event_id": data_used.get("event_id") or entry.get("entry_id"),
+                "type": entry.get("what"),
+                "decision": entry.get("decision"),
+                "actor_type": actor.get("actor_type") or data_used.get("actor_type") or "unknown",
+                "actor_id": actor.get("actor_id") or data_used.get("actor_id") or "unknown",
+                "state_from": data_used.get("previous_state") or "",
+                "state_to": data_used.get("next_state") or "",
+                "reason": entry.get("why") or "",
+                "timestamp": entry.get("timestamp") or entry.get("metadata", {}).get("timestamp") or "",
+            }
+        )
+    return out
+
+
+def _effects_payload(machine: StateMachine, limit: int) -> dict:
+    try:
+        effects = machine.get_pending_effects()
+    except PermissionError:
+        return {"pending": [], "committed": [], "failed": []}
+    pending = [effect for effect in effects if effect.get("status") == "pending"]
+    committed = [effect for effect in effects if effect.get("status") == "success"]
+    failed = [effect for effect in effects if effect.get("status") == "failed"]
+    return {
+        "pending": pending[:limit],
+        "committed": committed[:limit],
+        "failed": failed[:limit],
+    }
 
 
 class DashboardHandler(BaseHTTPRequestHandler):
@@ -242,15 +353,38 @@ class DashboardHandler(BaseHTTPRequestHandler):
         if parsed.path == "/" or parsed.path.startswith("/ui"):
             rel = parsed.path.lstrip("/") or "index.html"
             return self._serve_static(rel)
+        if parsed.path == "/status":
+            return self._serve_static("status.html")
 
         if parsed.path == "/health":
             return self._json(200, {"ok": True})
+
+        if parsed.path == "/api/status":
+            machine = StateMachine(access_token=load_core_access_token(), caller="core_api")
+            return self._json(200, _status_payload(machine))
+
+        if parsed.path == "/api/audit":
+            qs = parse_qs(parsed.query)
+            limit = int(qs.get("limit", ["20"])[0])
+            machine = StateMachine(access_token=load_core_access_token(), caller="core_api")
+            return self._json(200, _audit_payload(machine, limit))
+
+        if parsed.path == "/api/effects":
+            qs = parse_qs(parsed.query)
+            limit = int(qs.get("limit", ["20"])[0])
+            machine = StateMachine(access_token=load_core_access_token(), caller="core_api")
+            return self._json(200, _effects_payload(machine, limit))
 
         if parsed.path == "/audit":
             return self._json(200, {"entries": _list_audit()})
 
         if parsed.path == "/consents":
-            return self._json(200, {"consents": _list_consents()})
+            try:
+                return self._json(200, {"ok": True, "consents": _list_consents()})
+            except Exception as exc:
+                return self._json(
+                    200, {"ok": False, "error": str(exc), "where": "consents.list"}
+                )
 
         if parsed.path == "/jarvos/status":
             return self._json(
@@ -496,7 +630,18 @@ class DashboardHandler(BaseHTTPRequestHandler):
             return self._json(200, {"state": load_state()})
 
         if parsed.path == "/airlock/plans":
-            return self._json(200, list_action_plans())
+            try:
+                qs = parse_qs(parsed.query)
+                status = qs.get("status", [""])[0]
+                payload = list_action_plans()
+                plans = payload.get("plans", [])
+                if status:
+                    plans = [plan for plan in plans if plan.get("status") == status]
+                return self._json(200, {"ok": True, "plans": plans})
+            except Exception as exc:
+                return self._json(
+                    200, {"ok": False, "error": str(exc), "where": "airlock.plans"}
+                )
 
         if parsed.path.startswith("/airlock/plan/"):
             plan_id = parsed.path.split("/")[-1]
@@ -547,6 +692,8 @@ class DashboardHandler(BaseHTTPRequestHandler):
         if not self._require_local():
             return
         parsed = urlparse(self.path)
+        if parsed.path.startswith("/api/"):
+            return self._json(405, {"error": "Method not allowed"})
 
         if parsed.path == "/agent/submit-event":
             length = int(self.headers.get("Content-Length", "0"))
@@ -1113,10 +1260,20 @@ class DashboardHandler(BaseHTTPRequestHandler):
 
         return self._json(404, {"error": "Not found"})
 
+    def do_PUT(self):
+        if not self._require_local():
+            return
+        parsed = urlparse(self.path)
+        if parsed.path.startswith("/api/"):
+            return self._json(405, {"error": "Method not allowed"})
+        return self._json(404, {"error": "Not found"})
+
     def do_DELETE(self):
         if not self._require_local():
             return
         parsed = urlparse(self.path)
+        if parsed.path.startswith("/api/"):
+            return self._json(405, {"error": "Method not allowed"})
         if parsed.path.startswith("/audit/"):
             entry_id = parsed.path.split("/")[-1]
             entries = _list_audit()

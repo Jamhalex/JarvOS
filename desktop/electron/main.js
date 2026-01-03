@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain } = require("electron");
+const { app, BrowserWindow, ipcMain, shell } = require("electron");
 const path = require("path");
 const fs = require("fs");
 const { spawn } = require("child_process");
@@ -11,10 +11,12 @@ function defaultSettings() {
   const runtimeDir =
     process.env.OMNISYSTEM_RUNTIME_DIR || path.join(repoRoot, ".runtime");
   const port = Number(process.env.OMNISYSTEM_PORT || 7788);
+  const apiUrl =
+    process.env.OMNISYSTEM_API_URL || `https://127.0.0.1:${port}`;
   return {
     runtimeDir,
     port,
-    apiUrl: `https://127.0.0.1:${port}`,
+    apiUrl,
     insecureTls: false,
     pythonCommand: process.env.OMNISYSTEM_PYTHON || "python",
   };
@@ -121,18 +123,47 @@ async function createWindow() {
   if (settings.insecureTls) {
     app.commandLine.appendSwitch("ignore-certificate-errors");
   }
-  backend.start(settings);
+  const manageBackend = process.env.JARVOS_ELECTRON_MANAGED_BACKEND !== "0";
+  if (manageBackend) {
+    backend.start(settings);
+  }
   await waitForHealth(settings.apiUrl, settings.insecureTls);
+
+  const devServerUrl =
+    process.env.JARVOS_UI_DEV_URL || process.env.VITE_DEV_SERVER_URL || "http://localhost:5173";
 
   mainWindow = new BrowserWindow({
     width: 1280,
     height: 820,
     webPreferences: {
       contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+      enableRemoteModule: false,
       preload: path.join(__dirname, "preload.js"),
     },
   });
-  await mainWindow.loadFile(path.join(__dirname, "renderer", "index.html"));
+  mainWindow.webContents.setWindowOpenHandler(({ url }) => {
+    if (url.startsWith("http://") || url.startsWith("https://")) {
+      shell.openExternal(url);
+    }
+    return { action: "deny" };
+  });
+  mainWindow.webContents.on("will-navigate", (event, url) => {
+    const isFile = url.startsWith("file://");
+    const isDev = url.startsWith(devServerUrl);
+    if (!isFile && !isDev) {
+      event.preventDefault();
+      if (url.startsWith("http://") || url.startsWith("https://")) {
+        shell.openExternal(url);
+      }
+    }
+  });
+  if (app.isPackaged) {
+    await mainWindow.loadFile(path.resolve(__dirname, "..", "ui", "dist", "index.html"));
+  } else {
+    await mainWindow.loadURL(devServerUrl);
+  }
 }
 
 app.whenReady().then(createWindow);
@@ -144,18 +175,22 @@ app.on("window-all-closed", () => {
   }
 });
 
-ipcMain.handle("settings:get", () => readSettings());
+ipcMain.handle("api-url:get", () => readSettings().apiUrl);
 
-ipcMain.handle("settings:set", (_event, next) => {
-  const merged = { ...readSettings(), ...next };
+ipcMain.handle("api-url:set", (_event, nextUrl) => {
+  if (typeof nextUrl !== "string") {
+    return { ok: false, error: "API URL must be a string." };
+  }
+  let parsed = null;
+  try {
+    parsed = new URL(nextUrl);
+  } catch (err) {
+    return { ok: false, error: "Invalid API URL." };
+  }
+  if (!["http:", "https:"].includes(parsed.protocol)) {
+    return { ok: false, error: "API URL must use http or https." };
+  }
+  const merged = { ...readSettings(), apiUrl: nextUrl };
   writeSettings(merged);
-  return merged;
-});
-
-ipcMain.handle("backend:restart", async () => {
-  const settings = readSettings();
-  backend.stop();
-  backend.start(settings);
-  const ok = await waitForHealth(settings.apiUrl, settings.insecureTls);
-  return { ok };
+  return { ok: true, apiUrl: nextUrl };
 });

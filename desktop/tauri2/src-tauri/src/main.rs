@@ -72,6 +72,8 @@ fn main() {
             start_backend(&app.state::<BackendState>(), &repo_root, &runtime_dir, &port);
 
             if let Some(window) = app.get_window("main") {
+                let init_script = format!("window.__OMNISYSTEM_API_URL__ = {:?};", api_url);
+                let _ = window.eval(&init_script);
                 let window = window.clone();
                 std::thread::spawn(move || {
                     if wait_for_health(&api_url, insecure) {

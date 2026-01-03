@@ -142,7 +142,15 @@ class AirlockAutomationIntegrationTest(unittest.TestCase):
             self.assertTrue(record_id)
             item = get_record(record_id, caller="test")
             artifact = item.get("payload", {}).get("artifact", {})
-            self.assertEqual(artifact.get("status"), "STOPPED")
+            # manual_confirm=True acknowledges LOGIN_REQUIRED and the mock runner continues to completion.
+            self.assertEqual(artifact.get("status"), "COMPLETED")
+            actions_log_path = artifact.get("actions_log_path")
+            self.assertTrue(actions_log_path)
+            with open(actions_log_path, "r", encoding="utf-8") as f:
+                actions_log = [json.loads(line) for line in f if line.strip()]
+            self.assertTrue(
+                any(entry.get("type") == "LOGIN_COMPLETED_BY_USER" for entry in actions_log)
+            )
             self.assertTrue(artifact.get("snapshots"))
             self.assertTrue(artifact.get("screenshots"))
             self.assertTrue(artifact.get("session_saved"))

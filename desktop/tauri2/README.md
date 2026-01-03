@@ -7,13 +7,13 @@ for `/health` before showing the window.
 
 ```bash
 npm install
-npm run tauri dev
+npm run dev
 ```
 
 ## Build
 
 ```bash
-npm run tauri build
+npm run build
 ```
 
 ## Build notes (Ubuntu 22.04+)
@@ -39,6 +39,7 @@ Required packages:
 
 ## Notes
 
+- This host uses the shared UI in `desktop/ui`.
 - The UI connects only to the local HTTP API.
 - For self-signed TLS, consider trusting the cert or set `OMNISYSTEM_INSECURE_TLS=1`
   for the health check. The UI itself still relies on OS/webview TLS policy.
