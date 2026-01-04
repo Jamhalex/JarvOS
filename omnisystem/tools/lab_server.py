@@ -39,8 +39,11 @@ from omnisystem.packages.core.kernel.policy_gate import PolicyGate
 from omnisystem.packages.jarvos.frankenstein_llm import build_llm_status
 from omnisystem.tools.frankenstein import run_intent
 
-HOST = "127.0.0.1"
-PORT = 8000
+HOST = os.environ.get("OMNISYSTEM_LAB_HOST", "127.0.0.1")
+try:
+    PORT = int(os.environ.get("OMNISYSTEM_LAB_PORT", "8000"))
+except ValueError:
+    PORT = 8000
 MAX_INTENT_CHARS = 2000
 SESSION_SEED = uuid.uuid4().hex[:8]
 LAST_LLM: Dict[str, str] = {"provider": "fallback", "model": "fallback", "route": ""}
@@ -50,6 +53,7 @@ LAST_OUTCOME: Dict[str, str] = {"value": "ok"}
 IN_FLIGHT_LOCK = threading.Lock()
 IN_FLIGHT = 0
 OVERLOAD_THRESHOLD = int(os.environ.get("OMNISYSTEM_STRESS_THRESHOLD", "6"))
+LAB_RUNTIME_NAME = "Frankenstein"
 
 FRANKENSTEIN_STATE_DEFINITIONS = {
     "OPERATIONAL": {
@@ -115,6 +119,10 @@ def _now_iso() -> str:
 
 def _is_frankenstein() -> bool:
     return os.environ.get("OMNISYSTEM_EXPERIMENT") == "frankenstein"
+
+
+def _lab_runtime_fields() -> Dict[str, object]:
+    return {"lab_runtime": LAB_RUNTIME_NAME}
 
 
 def _policy_state() -> str:
@@ -222,6 +230,7 @@ def build_status_payload() -> Dict[str, object]:
         "view_mode": VIEW_MODE,
         "power_mode": POWER_MODE,
         "timestamp": _now_iso(),
+        **_lab_runtime_fields(),
     }
     payload["presence"] = _build_presence_snapshot(
         {
@@ -1342,16 +1351,23 @@ class LabHandler(BaseHTTPRequestHandler):
         return
 
     def _send_cors_headers(self) -> None:
-        self.send_header("Access-Control-Allow-Origin", "*")
+        allowed_origins = {"http://localhost:5173"}
+        origin = self.headers.get("Origin")
+        if origin in allowed_origins:
+            self.send_header("Access-Control-Allow-Origin", origin)
+            self.send_header("Vary", "Origin")
         self.send_header("Access-Control-Allow-Methods", "GET,POST,OPTIONS")
         self.send_header("Access-Control-Allow-Headers", "Content-Type")
+
+    def _should_send_cors(self) -> bool:
+        return self.path.startswith("/api/") or self.path == "/health"
 
     def _json(self, code: int, payload: object) -> int:
         if isinstance(payload, dict):
             add_system_component(payload, CORE)
         body = json.dumps(payload, ensure_ascii=True).encode("utf-8")
         self.send_response(code)
-        if self.path.startswith("/api/"):
+        if self._should_send_cors():
             self._send_cors_headers()
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(body)))
@@ -1362,7 +1378,7 @@ class LabHandler(BaseHTTPRequestHandler):
     def _text(self, code: int, body: str, content_type: str = "text/plain") -> int:
         data = body.encode("utf-8")
         self.send_response(code)
-        if self.path.startswith("/api/"):
+        if self._should_send_cors():
             self._send_cors_headers()
         self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(data)))
@@ -1379,7 +1395,7 @@ class LabHandler(BaseHTTPRequestHandler):
         code = 500
         _mark_request_start()
         try:
-            if self.path.startswith("/api/"):
+            if self._should_send_cors():
                 self.send_response(204)
                 self._send_cors_headers()
                 self.send_header("Content-Length", "0")
@@ -1398,7 +1414,7 @@ class LabHandler(BaseHTTPRequestHandler):
         try:
             parsed = urlparse(self.path)
             if parsed.path == "/health":
-                code = self._json(200, {"ok": True})
+                code = self._json(200, {"ok": True, **_lab_runtime_fields()})
             elif parsed.path == "/api/commands":
                 code = self._json(200, build_commands_payload())
             elif parsed.path == "/api/presence":

@@ -1,20 +1,29 @@
 import React, { useEffect, useMemo, useState } from "react";
 import {
+  createApiClient,
   createReadOnlyApiClient,
+  getApiBaseUrl,
   logApiBaseUrl,
-  resolveApiBaseUrl,
+  resolveConnectionState,
 } from "../../../shared/api.js";
+import FrankensteinPanel from "./FrankensteinPanel.jsx";
 
 function textOr(value, fallback = "-") {
   return value === undefined || value === null || value === "" ? fallback : value;
 }
 
-function listOr(value) {
-  if (!Array.isArray(value) || value.length === 0) return "ninguna";
-  return value.join(", ");
+const EMPTY_LABEL = "(vacío)";
+
+function formatMaybeList(value, emptyLabel = EMPTY_LABEL) {
+  if (value === undefined || value === null) return emptyLabel;
+  if (Array.isArray(value)) {
+    return value.length ? value.join(", ") : emptyLabel;
+  }
+  return String(value);
 }
 
 export default function StatusPage() {
+  const VIEW_MODE_KEY = "jarvos_status_view";
   const [apiUrl, setApiUrl] = useState("");
   const [status, setStatus] = useState(null);
   const [audit, setAudit] = useState([]);
@@ -22,22 +31,32 @@ export default function StatusPage() {
   const [effectsAvailable, setEffectsAvailable] = useState(true);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
-  const [demoMode, setDemoMode] = useState(false);
+  const [forceDemo, setForceDemo] = useState(false);
+  const [connectionState, setConnectionState] = useState("unknown");
+  const [connectionError, setConnectionError] = useState("");
   const [autoRefresh, setAutoRefresh] = useState(false);
+  const [viewMode, setViewMode] = useState(() => {
+    if (typeof window === "undefined") return "auto";
+    return window.localStorage.getItem(VIEW_MODE_KEY) || "auto";
+  });
 
   const api = useMemo(() => createReadOnlyApiClient(apiUrl), [apiUrl]);
+  const fullApi = useMemo(() => createApiClient(apiUrl), [apiUrl]);
 
   useEffect(() => {
-    const hostUrl =
-      typeof window !== "undefined" ? window.__OMNISYSTEM_API_URL__ || "" : "";
-    const { baseUrl } = resolveApiBaseUrl({ hostUrl });
+    const baseUrl = getApiBaseUrl();
     setApiUrl(baseUrl);
     logApiBaseUrl(baseUrl);
   }, []);
 
   const formatTimestamp = (value) => {
     try {
-      return value.toLocaleString("es-ES", {
+      const dateValue =
+        value instanceof Date ? value : value ? new Date(value) : null;
+      if (!dateValue || Number.isNaN(dateValue.getTime())) {
+        return "";
+      }
+      return dateValue.toLocaleString("es-ES", {
         dateStyle: "medium",
         timeStyle: "short",
       });
@@ -124,30 +143,77 @@ export default function StatusPage() {
     if (!target) return;
     setLoading(true);
     setError("");
-    const [statusRes, auditRes, effectsRes] = await Promise.all([
-      api.get("/api/status"),
-      api.get("/api/audit?limit=7"),
-      api.get("/api/effects?limit=10"),
-    ]);
-    if (!statusRes.ok) {
-      setDemoMode(true);
+    setConnectionError("");
+    if (forceDemo) {
       const demo = buildDemoData();
       setStatus(demo.status);
       setAudit(demo.audit);
       setEffects(demo.effects);
       setEffectsAvailable(true);
+      setConnectionState(
+        resolveConnectionState({ forceDemo: true, healthOk: true })
+      );
+      setLoading(false);
+      return;
+    }
+    const client = createReadOnlyApiClient(target);
+    const healthRes = await client.get("/health");
+    const nextState = resolveConnectionState({
+      forceDemo: false,
+      healthOk: healthRes.ok,
+    });
+    setConnectionState(nextState);
+    if (!healthRes.ok) {
       const failure =
-        statusRes.data?.error ||
-        (statusRes.status ? `HTTP ${statusRes.status}` : "Estado no disponible.");
+        healthRes.data?.error ||
+        (healthRes.status ? `HTTP ${healthRes.status}` : "Estado no disponible.");
+      setConnectionError(failure);
       setError(failure);
       setLoading(false);
       return;
     }
-    setDemoMode(false);
+    const [statusRes, auditRes, effectsRes] = await Promise.all([
+      client.get("/api/status"),
+      client.get("/api/audit?limit=7"),
+      client.get("/api/effects?limit=10"),
+    ]);
+    if (!statusRes.ok) {
+      const failure =
+        statusRes.data?.error ||
+        (statusRes.status ? `HTTP ${statusRes.status}` : "Estado no disponible.");
+      setError(failure);
+      setConnectionError(failure);
+      setConnectionState(
+        resolveConnectionState({
+          forceDemo: false,
+          healthOk: healthRes.ok,
+          fetchOk: false,
+        })
+      );
+      setLoading(false);
+      return;
+    }
     setError("");
     setStatus(statusRes.data);
-    setAudit(auditRes.ok && Array.isArray(auditRes.data) ? auditRes.data : []);
-    if (effectsRes.ok) {
+    const recentEvents = Array.isArray(statusRes.data?.recent_events)
+      ? statusRes.data.recent_events
+      : null;
+    setAudit(
+      recentEvents?.length
+        ? recentEvents
+        : auditRes.ok && Array.isArray(auditRes.data)
+          ? auditRes.data
+          : []
+    );
+    const statusPending = Array.isArray(statusRes.data?.pending_effects)
+      ? statusRes.data.pending_effects
+      : Array.isArray(statusRes.data?.pending_effects_sample)
+        ? statusRes.data.pending_effects_sample
+        : null;
+    if (statusPending) {
+      setEffects(statusPending.slice(0, 5));
+      setEffectsAvailable(true);
+    } else if (effectsRes.ok) {
       const pending = effectsRes.data?.pending || [];
       setEffects(pending.slice(0, 5));
       setEffectsAvailable(true);
@@ -168,31 +234,101 @@ export default function StatusPage() {
   }, [apiUrl]);
 
   useEffect(() => {
+    if (!apiUrl) return;
+    fetchStatus(apiUrl);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [forceDemo]);
+
+  useEffect(() => {
     if (!autoRefresh) return;
     const timer = setInterval(() => fetchStatus(), 5000);
     return () => clearInterval(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [autoRefresh]);
 
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    if (viewMode !== "auto") {
+      window.localStorage.setItem(VIEW_MODE_KEY, viewMode);
+    }
+  }, [viewMode]);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    if (viewMode !== "auto") return;
+    if (!status?.frankenstein_mode) return;
+    setViewMode("frankenstein");
+    window.localStorage.setItem(VIEW_MODE_KEY, "frankenstein");
+  }, [status?.frankenstein_mode, viewMode]);
+
+  useEffect(() => {
+    if (connectionState === "connected" && forceDemo) {
+      setForceDemo(false);
+    }
+  }, [connectionState, forceDemo]);
+
   const truth = status?.operational_truth || {};
+  const doingValue = status?.doing ?? truth.doing;
+  const notDoingValue = status?.not_doing ?? truth.not_doing;
+  const cannotDoValue = status?.cannot_do ?? truth.cannot_do;
+  const pendingEffects = Array.isArray(status?.pending_effects)
+    ? status.pending_effects
+    : Array.isArray(status?.pending_effects_sample)
+      ? status.pending_effects_sample
+      : effects;
+  const pendingEffectsAvailable =
+    Array.isArray(status?.pending_effects) ||
+    Array.isArray(status?.pending_effects_sample)
+      ? true
+      : effectsAvailable;
+  const recentEvents = Array.isArray(status?.recent_events) ? status.recent_events : audit;
   const pendingCount =
     status?.pending_effects_count !== undefined
       ? status.pending_effects_count
-      : effects.length;
+      : pendingEffects.length;
+  const labRuntimeActive = Boolean(status?.frankenstein_mode);
+  const activeViewMode =
+    viewMode === "auto"
+      ? status?.frankenstein_mode
+        ? "frankenstein"
+        : "dashboard"
+      : viewMode;
+  const isFrankensteinView = activeViewMode === "frankenstein";
+  const pageTitle = isFrankensteinView
+    ? "JarvOS Cockpit (Lab Runtime)"
+    : labRuntimeActive
+      ? "Status Dashboard"
+      : "Open House Dashboard (legacy)";
+
+  useEffect(() => {
+    if (typeof document === "undefined") return;
+    document.title = pageTitle;
+  }, [pageTitle]);
 
   return (
     <div className="status-page">
       <header>
-        <h1>Open House · Live State Dashboard</h1>
-        {demoMode ? (
+        <h1>{pageTitle}</h1>
+        {forceDemo ? (
           <div className="demo-banner">
-            MODO DEMO (SIMULACIÓN) — Backend no disponible
+            MODO DEMO (SIMULACIÓN) — Forzado por operador
           </div>
         ) : null}
         <div className="experiment-banner">
-          <strong>Experimento:</strong> Este experimento elimina las restricciones
-          del Open House para explorar el frontend al máximo, incluso con mocks,
-          animaciones o visualizaciones avanzadas, siempre sin tocar el core.
+          {labRuntimeActive ? (
+            <>
+              <strong>Lab Runtime:</strong> Frankenstein es la base viva del
+              laboratorio. Estado en tiempo real, comandos seguros y auditoria
+              activa.
+            </>
+          ) : (
+            <>
+              <strong>Experimento:</strong> Este experimento elimina las
+              restricciones del Open House para explorar el frontend al maximo,
+              incluso con mocks, animaciones o visualizaciones avanzadas, siempre
+              sin tocar el core.
+            </>
+          )}
         </div>
         <p className="note">
           Vista solo lectura. No ejecuta acciones. No modifica el sistema.
@@ -200,149 +336,226 @@ export default function StatusPage() {
         <p className="hint">Fuente: {textOr(apiUrl, "no configurado")}</p>
         <p className="hint">
           Conexión:{" "}
-          <span className={demoMode ? "connection-pill demo" : "connection-pill real"}>
-            {demoMode ? "DEMO" : "REAL"}
-          </span>
-        </p>
-      </header>
-      <section className="status-actions">
-        <button onClick={() => fetchStatus()} disabled={!apiUrl || loading}>
-          {loading ? "Cargando..." : "Actualizar"}
-        </button>
-        {demoMode ? (
-          <button
-            className="retry-button"
-            onClick={() => fetchStatus()}
-            disabled={!apiUrl || loading}
+          <span
+            className={`connection-pill ${
+              connectionState === "connected"
+                ? "real"
+                : connectionState === "demo"
+                  ? "demo"
+                  : "error"
+            }`}
           >
-            Reintentar conectar
-          </button>
-        ) : null}
-        <button
-          className={autoRefresh ? "toggle-on" : "toggle-off"}
-          onClick={() => setAutoRefresh((prev) => !prev)}
-          disabled={!apiUrl}
-        >
-          Auto-refresh: {autoRefresh ? "ON" : "OFF"}
-        </button>
-      </section>
-      {error ? <div className="status-error">{error}</div> : null}
-      <main className="status-grid">
-        {demoMode ? (
-          <section className="panel status-educational">
-            <h2>Vista previa</h2>
-            <p>Esto es lo que verás cuando JarvOS esté activo.</p>
-            <p>Los datos mostrados aquí son simulados para darte contexto.</p>
-          </section>
-        ) : null}
-        <section className="panel">
-          <h2>Estado actual</h2>
-          {loading && !status ? (
-            <div className="status-loading">Cargando estado…</div>
-          ) : (
+            {connectionState === "connected"
+              ? "CONNECTED"
+              : connectionState === "demo"
+                ? "DEMO"
+                : "ERROR"}
+          </span>
+          {labRuntimeActive ? (
             <>
-              <div className="status-state">
-                {textOr(status?.state, "SIN DATOS")}
-              </div>
-              <div className="status-message">
-                {textOr(status?.message, "Estado no disponible.")}
-              </div>
+              <span className="connection-pill frankenstein">FRANKENSTEIN</span>
+              <span className="connection-pill datacore">DATA CORE</span>
+              <span className="connection-pill agentsmith">AGENTSMITH</span>
+            </>
+          ) : null}
+        </p>
+        <div className="view-toggle">
+          <button
+            className={activeViewMode === "dashboard" ? "active" : ""}
+            onClick={() => setViewMode("dashboard")}
+            type="button"
+          >
+            {labRuntimeActive ? "Status Dashboard" : "Open House Dashboard (legacy)"}
+          </button>
+          <button
+            className={activeViewMode === "frankenstein" ? "active" : ""}
+            onClick={() => setViewMode("frankenstein")}
+            type="button"
+          >
+            JarvOS Cockpit (Lab Runtime)
+          </button>
+        </div>
+        {connectionState !== "connected" ? (
+          <label className="hint force-demo-toggle">
+            <input
+              type="checkbox"
+              checked={forceDemo}
+              onChange={(event) => setForceDemo(event.target.checked)}
+            />
+            Force Demo
+          </label>
+        ) : null}
+      </header>
+      {isFrankensteinView ? null : (
+        <section className="status-actions">
+          <button onClick={() => fetchStatus()} disabled={!apiUrl || loading}>
+            {loading ? "Cargando..." : "Actualizar"}
+          </button>
+          {connectionState === "error" ? (
+            <button
+              className="retry-button"
+              onClick={() => fetchStatus()}
+              disabled={!apiUrl || loading}
+            >
+              Reintentar conectar
+            </button>
+          ) : null}
+          <button
+            className={autoRefresh ? "toggle-on" : "toggle-off"}
+            onClick={() => setAutoRefresh((prev) => !prev)}
+            disabled={!apiUrl}
+          >
+            Auto-refresh: {autoRefresh ? "ON" : "OFF"}
+          </button>
+        </section>
+      )}
+      {error || connectionError ? (
+        <div className="status-error">{error || connectionError}</div>
+      ) : null}
+      <main className={isFrankensteinView ? "" : "status-grid"}>
+        {isFrankensteinView ? (
+          <FrankensteinPanel api={fullApi} apiUrl={apiUrl} />
+        ) : (
+          <>
+            {forceDemo ? (
+              <section className="panel status-educational">
+                <h2>Vista previa</h2>
+                <p>Esto es lo que verás cuando JarvOS esté activo.</p>
+                <p>Los datos mostrados aquí son simulados para darte contexto.</p>
+              </section>
+            ) : null}
+            <section className="panel">
+              <h2>Estado actual</h2>
+              {loading && !status ? (
+                <div className="status-loading">Cargando estado…</div>
+              ) : (
+                <>
+                  <div className="status-state">
+                    {textOr(status?.state, "SIN DATOS")}
+                  </div>
+                  <div className="status-message">
+                    {textOr(status?.message, "Estado no disponible.")}
+                  </div>
+                  <div className="status-meta">
+                    <div>
+                      <strong>Actualizado:</strong>{" "}
+                      {textOr(status?.timestamp, "sin datos")}
+                    </div>
+                    {status?.presence?.orb_state ? (
+                      <div>
+                        <strong>Orb state:</strong> {status.presence.orb_state}
+                      </div>
+                    ) : null}
+                  </div>
+                </>
+              )}
+            </section>
+
+            <section className="panel">
+              <h2>Verdad operativa</h2>
+              {loading && !status ? (
+                <div className="status-loading">Cargando reglas…</div>
+              ) : (
+                <>
+                  <div>
+                    <strong>Doing:</strong> {formatMaybeList(doingValue)}
+                  </div>
+                  <div>
+                    <strong>Not doing:</strong>{" "}
+                    {formatMaybeList(notDoingValue, EMPTY_LABEL)}
+                  </div>
+                  <div>
+                    <strong>Cannot do:</strong>{" "}
+                    {formatMaybeList(cannotDoValue, EMPTY_LABEL)}
+                  </div>
+                </>
+              )}
+            </section>
+
+            <section className="panel">
+              <h2>Seguridad y efectos pendientes</h2>
               <div className="status-meta">
                 <div>
-                  <strong>Actualizado:</strong>{" "}
-                  {textOr(status?.timestamp, "sin datos")}
+                  <strong>Seguridad:</strong> {textOr(status?.safety, "ATTENTION")}
+                </div>
+                <div>
+                  <strong>Pending effects:</strong> {textOr(pendingCount, 0)}
                 </div>
               </div>
-            </>
-          )}
-        </section>
-
-        <section className="panel">
-          <h2>Verdad operativa</h2>
-          {loading && !status ? (
-            <div className="status-loading">Cargando reglas…</div>
-          ) : (
-            <>
-              <div>
-                <strong>Doing:</strong> {listOr(truth.doing)}
-              </div>
-              <div>
-                <strong>Not doing:</strong> {listOr(truth.not_doing)}
-              </div>
-              <div>
-                <strong>Cannot do:</strong> {listOr(truth.cannot_do)}
-              </div>
-            </>
-          )}
-        </section>
-
-        <section className="panel">
-          <h2>Seguridad y efectos pendientes</h2>
-          <div className="status-meta">
-            <div>
-              <strong>Seguridad:</strong> {textOr(status?.safety, "ATTENTION")}
-            </div>
-            <div>
-              <strong>Pending effects:</strong> {textOr(pendingCount, 0)}
-            </div>
-          </div>
-          <p className="hint">Muestra hasta 5 efectos recientes.</p>
-          {loading && !status ? (
-            <div className="status-loading">Cargando efectos…</div>
-          ) : !effectsAvailable ? (
-            <div className="empty">No disponible.</div>
-          ) : effects.length ? (
-            <div className="list">
-              {effects.map((effect, index) => (
-                <div
-                  className="list-item"
-                  key={effect.effect_id || effect.effect_name || `effect-${index}`}
-                >
-                  <strong>{textOr(effect.effect_name, "effect")}</strong>
-                  <div className="meta">Estado: {textOr(effect.status, "pending")}</div>
-                  <div className="meta">ID: {textOr(effect.effect_id)}</div>
+              <p className="hint">Muestra hasta 5 efectos recientes.</p>
+              {loading && !status ? (
+                <div className="status-loading">Cargando efectos…</div>
+              ) : !pendingEffectsAvailable ? (
+                <div className="empty">No disponible.</div>
+              ) : pendingEffects.length ? (
+                <div className="list">
+                  {pendingEffects.map((effect, index) => (
+                    <div
+                      className="list-item"
+                      key={effect.effect_id || `effect-${index}`}
+                    >
+                      <strong>{textOr(effect.effect_id, "effect")}</strong>
+                      <div className="meta">
+                        {textOr(effect.effect, "(sin detalle)")}
+                      </div>
+                    </div>
+                  ))}
                 </div>
-              ))}
-            </div>
-          ) : (
-            <div className="empty">Sin efectos pendientes.</div>
-          )}
-        </section>
+              ) : pendingCount > 0 ? (
+                <div className="empty">
+                  Hay {pendingCount} efectos pendientes (detalle no disponible).
+                </div>
+              ) : (
+                <div className="empty">Sin efectos pendientes.</div>
+              )}
+            </section>
 
-        <section className="panel">
-          <h2>Auditoría reciente</h2>
-          <p className="hint">Ultimos 5-7 eventos.</p>
-          {loading && !audit.length ? (
-            <div className="status-loading">Cargando auditoría…</div>
-          ) : !audit.length ? (
-            <div className="empty">No hay eventos todavía.</div>
-          ) : (
-            <table className="audit-table">
-              <thead>
-                <tr>
-                  <th>Hora</th>
-                  <th>Evento</th>
-                  <th>Decisión</th>
-                  <th>Actor</th>
-                  <th>Motivo</th>
-                </tr>
-              </thead>
-              <tbody>
-                {audit.slice(0, 7).map((entry, index) => (
-                  <tr key={entry.event_id || `${entry.type}-${index}`}>
-                    <td>{textOr(entry.timestamp, "-")}</td>
-                    <td>{textOr(entry.type, "-")}</td>
-                    <td>{textOr(entry.decision, "-")}</td>
-                    <td>
-                      {textOr(entry.actor_type, "-")} / {textOr(entry.actor_id, "-")}
-                    </td>
-                    <td>{textOr(entry.reason, "-")}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          )}
-        </section>
+            <section className="panel">
+              <h2>Auditoría reciente</h2>
+              <p className="hint">Ultimos 5-7 eventos.</p>
+              {loading && !recentEvents.length ? (
+                <div className="status-loading">Cargando auditoría…</div>
+              ) : !recentEvents.length ? (
+                <div className="empty">No hay eventos todavía.</div>
+              ) : (
+                <table className="audit-table">
+                  <thead>
+                    <tr>
+                      <th>Hora</th>
+                      <th>Evento</th>
+                      <th>Decisión</th>
+                      <th>Actor</th>
+                      <th>Motivo</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {recentEvents.slice(0, 7).map((entry, index) => {
+                      const timestamp = formatTimestamp(entry.ts || entry.timestamp);
+                      const actorBase =
+                        entry.actor || entry.actor_type || entry.actor_id || "";
+                      const actorId =
+                        entry.actor_id && entry.actor_id !== actorBase
+                          ? entry.actor_id
+                          : "";
+                      const actorLabel = actorId
+                        ? `${actorBase} (${actorId})`
+                        : actorBase || EMPTY_LABEL;
+                      return (
+                        <tr key={entry.event_id || entry.event || `${entry.type}-${index}`}>
+                          <td>{timestamp || "(sin hora)"}</td>
+                          <td>{textOr(entry.event || entry.type, EMPTY_LABEL)}</td>
+                          <td>{textOr(entry.decision, EMPTY_LABEL)}</td>
+                          <td>{actorLabel}</td>
+                          <td>{textOr(entry.reason, EMPTY_LABEL)}</td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              )}
+            </section>
+          </>
+        )}
       </main>
     </div>
   );
