@@ -1,5 +1,9 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { createApiClient, resolveApiUrl } from "../../shared/api.js";
+import {
+  createApiClient,
+  logApiBaseUrl,
+  resolveApiBaseUrl,
+} from "../../shared/api.js";
 import ChatPanel from "./components/ChatPanel.jsx";
 import AirlockPanel from "./components/AirlockPanel.jsx";
 import AuditPanel from "./components/AuditPanel.jsx";
@@ -82,17 +86,27 @@ export default function App() {
     const boot = async () => {
       const saved = loadLocalSettings();
       const config = await loadConfigFile();
-      const baseUrl = resolveApiUrl(config.apiUrl);
-      const nextUrl = saved.apiUrl || baseUrl;
-      setApiUrl(nextUrl);
-      setPort(saved.port || safePortFromUrl(nextUrl));
+      const hostUrl =
+        typeof window !== "undefined" ? window.__OMNISYSTEM_API_URL__ || "" : "";
+      const { baseUrl, source } = resolveApiBaseUrl({
+        preferredUrl: saved.apiUrl || "",
+        hostUrl,
+        configUrl: config.apiUrl || "",
+      });
+      setApiUrl(baseUrl);
+      logApiBaseUrl(baseUrl);
+      setPort(saved.port || safePortFromUrl(baseUrl));
       setInsecureTls(Boolean(saved.insecureTls));
-      if (saved.apiUrl) {
+      if (source === "override") {
         setSettingsHint("Using saved API URL override.");
-      } else if (config.apiUrl) {
-        setSettingsHint("Using config.json for API URL.");
-      } else if (baseUrl) {
+      } else if (source === "env") {
         setSettingsHint("Using environment API URL.");
+      } else if (source === "host") {
+        setSettingsHint("Using host-provided API URL.");
+      } else if (source === "config") {
+        setSettingsHint("Using config.json for API URL.");
+      } else if (source === "fallback") {
+        setSettingsHint("Using local dev fallback API URL.");
       } else {
         setSettingsHint("Set the API URL to begin.");
       }
@@ -313,6 +327,7 @@ export default function App() {
       <header>
         <h1>JarvOS Desktop UI</h1>
         <p>Unified desktop workflow for Airlock, Consent, and Audit.</p>
+        <p className="hint">Fuente: {apiUrl || "no configurado"}</p>
       </header>
       <main>
         <FrankensteinPanel api={api} apiUrl={apiUrl} />

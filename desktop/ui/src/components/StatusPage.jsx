@@ -1,5 +1,9 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { createReadOnlyApiClient } from "../../../shared/api.js";
+import {
+  createReadOnlyApiClient,
+  logApiBaseUrl,
+  resolveApiBaseUrl,
+} from "../../../shared/api.js";
 
 function textOr(value, fallback = "-") {
   return value === undefined || value === null || value === "" ? fallback : value;
@@ -11,14 +15,7 @@ function listOr(value) {
 }
 
 export default function StatusPage() {
-  const defaultUrl =
-    typeof import.meta !== "undefined" && import.meta.env
-      ? import.meta.env.VITE_OMNISYSTEM_API_URL || "http://127.0.0.1:8000"
-      : "http://127.0.0.1:8000";
-  const hostUrl =
-    typeof window !== "undefined" ? window.__OMNISYSTEM_API_URL__ || "" : "";
   const [apiUrl, setApiUrl] = useState("");
-  const [apiSource, setApiSource] = useState("");
   const [status, setStatus] = useState(null);
   const [audit, setAudit] = useState([]);
   const [effects, setEffects] = useState([]);
@@ -31,9 +28,11 @@ export default function StatusPage() {
   const api = useMemo(() => createReadOnlyApiClient(apiUrl), [apiUrl]);
 
   useEffect(() => {
-    const baseUrl = hostUrl || defaultUrl;
+    const hostUrl =
+      typeof window !== "undefined" ? window.__OMNISYSTEM_API_URL__ || "" : "";
+    const { baseUrl } = resolveApiBaseUrl({ hostUrl });
     setApiUrl(baseUrl);
-    setApiSource(baseUrl);
+    logApiBaseUrl(baseUrl);
   }, []);
 
   const formatTimestamp = (value) => {
@@ -130,19 +129,22 @@ export default function StatusPage() {
       api.get("/api/audit?limit=7"),
       api.get("/api/effects?limit=10"),
     ]);
-    const backendOk = statusRes.ok && auditRes.ok;
-    if (!backendOk) {
+    if (!statusRes.ok) {
       setDemoMode(true);
       const demo = buildDemoData();
       setStatus(demo.status);
       setAudit(demo.audit);
       setEffects(demo.effects);
       setEffectsAvailable(true);
-      setError("");
+      const failure =
+        statusRes.data?.error ||
+        (statusRes.status ? `HTTP ${statusRes.status}` : "Estado no disponible.");
+      setError(failure);
       setLoading(false);
       return;
     }
     setDemoMode(false);
+    setError("");
     setStatus(statusRes.data);
     setAudit(auditRes.ok && Array.isArray(auditRes.data) ? auditRes.data : []);
     if (effectsRes.ok) {
@@ -195,7 +197,7 @@ export default function StatusPage() {
         <p className="note">
           Vista solo lectura. No ejecuta acciones. No modifica el sistema.
         </p>
-        <p className="hint">Fuente: {textOr(apiSource, "no configurado")}</p>
+        <p className="hint">Fuente: {textOr(apiUrl, "no configurado")}</p>
         <p className="hint">
           Conexión:{" "}
           <span className={demoMode ? "connection-pill demo" : "connection-pill real"}>
