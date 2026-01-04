@@ -5,14 +5,14 @@
 - Phase 1: Minimal low-stakes actions (export only)
 
 ## Allowed Now
-- Query Data Core items (read-only)
+- Query DataCore items (read-only)
 - Export audit log
-- Export Data Core manifest (items list)
+- Export DataCore manifest (items list)
 - Generate DSAR template (file output)
 
 ## Disabled
 - High-stakes actions
-- Direct writes to Data Core
+- Direct writes to DataCore
 
 ## Enable Actions
 Set `JARVOS_MODE=ACTIONS_ENABLED` and provide explicit consent receipts.

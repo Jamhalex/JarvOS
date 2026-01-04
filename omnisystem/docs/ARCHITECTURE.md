@@ -1,7 +1,7 @@
-# Omnisystem Architecture
+# OmniSystem Architecture
 
-Omnisystem = JarvOS + Agent Smith + Data Core. Agent Smith is an agent (not just
-an extension), and Data Core is the vault/registry.
+OmniSystem = JarvOS + AgentSmith + DataCore. AgentSmith is an agent (not just
+an extension), and DataCore is the vault/registry.
 
 ## High-level overview
 JarvOS is a local-first kernel with a single event bus. Interfaces and clients never execute actions directly; they publish events into the bus, and the kernel enforces policy, privilege escalation, sanctuary state, and audit logging before any action is allowed.

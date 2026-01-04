@@ -25,17 +25,18 @@ cd desktop/tauri2
 npm run dev
 ```
 
-By default the UI will look for an API URL in this order:
+By default the UI uses:
 
-1) `window.__OMNISYSTEM_API_URL__` (set by Electron/Tauri hosts)
-2) `public/config.json` (purist client)
-3) `http://127.0.0.1:7811` in dev only
+1) `VITE_OMNISYSTEM_API_URL` (Vite env)
+2) `http://127.0.0.1:8000` fallback (lab server default)
+
+For local dev, `desktop/ui/.env.development` already sets the default URL.
+Override with `desktop/ui/.env.development.local` if needed.
 
 ## Host integration notes
 
-- Electron/Tauri should set `window.__OMNISYSTEM_API_URL__` via their preload/initialization hooks.
-- The purist client should edit `public/config.json` (or provide its own) to point at the daemon.
 - The shared API helper lives at `desktop/shared/api.js` and is imported by this UI.
+- In experiments, the UI reads only the Vite env + fallback; host overrides are not applied automatically.
 
 ## Helper script
 

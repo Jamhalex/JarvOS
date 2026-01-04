@@ -1,4 +1,4 @@
-# Omnisystem Testing Checklist
+# OmniSystem Testing Checklist
 
 ## Start the API server
 - `python3 omnisystem/packages/core/interfaces/api/server.py`

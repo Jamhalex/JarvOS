@@ -1,4 +1,4 @@
-"""Data Core interface stub for the JarvOS heartbeat runtime."""
+"""DataCore interface stub for the JarvOS heartbeat runtime."""
 
 import json
 import os
@@ -11,7 +11,7 @@ from omnisystem.packages.core.data_access import data_core as core_data_core
 
 
 class DataCore:
-    """Minimal Data Core interface for reads and memory writes."""
+    """Minimal DataCore interface for reads and memory writes."""
 
     def list_records(self, filters: Optional[Dict[str, Any]] = None) -> List[Dict[str, Any]]:
         raise NotImplementedError
@@ -32,7 +32,7 @@ def _default_api_url() -> str:
 
 
 class ApiDataCore(DataCore):
-    """HTTP client for the local Data Core API."""
+    """HTTP client for the local DataCore API."""
 
     def __init__(self, base_url: str = "") -> None:
         self.base_url = base_url or _default_api_url()
@@ -92,5 +92,5 @@ class NullDataCore(DataCore):
 
 
 def get_default_data_core() -> DataCore:
-    """Return the default Data Core implementation."""
+    """Return the default DataCore implementation."""
     return ApiDataCore()

@@ -20,6 +20,7 @@ from omnisystem.packages.core.data_access.data_core import append_memory_entry, 
 from omnisystem.packages.core.data_access.ingestion import ingest_folder
 from omnisystem.packages.core.kernel import state_machine as sm
 from omnisystem.packages.core.kernel.policy import evaluate_event
+from omnisystem.packages.core.kernel.names import INGESTOR, add_system_component
 
 _STATE_MACHINE_EVENTS = {transition["event"] for transition in sm.TRANSITIONS}
 
@@ -393,7 +394,8 @@ def _handle_negotiation_event(e: AgentSmithEvent) -> Dict[str, Any]:
         "notes": owner_claim.notes,
     }
 
-    record = {
+    record = add_system_component(
+        {
         "record_id": "",
         "event_id": e.event_id,
         "event_type": e.event_type,
@@ -412,7 +414,9 @@ def _handle_negotiation_event(e: AgentSmithEvent) -> Dict[str, Any]:
         "risk": risk,
         "consent_id": consent_id,
         "owner_claim": owner_claim_dict,
-    }
+        },
+        INGESTOR,
+    )
 
     audit_id = log_audit(
         what=f"{e.event_type}:{e.event_id}",
@@ -432,7 +436,8 @@ def _handle_negotiation_event(e: AgentSmithEvent) -> Dict[str, Any]:
 
     stored_id = store_record(record, caller="agent_smith")
     append_memory_entry(
-        {
+        add_system_component(
+            {
             "source": "agent_smith",
             "type": e.event_type,
             "summary": f"{e.event_type} decision={decision}",
@@ -440,7 +445,9 @@ def _handle_negotiation_event(e: AgentSmithEvent) -> Dict[str, Any]:
             "confidence": e.confidence,
             "tags": [e.event_type.lower()],
             "raw_ref": {"event_id": e.event_id},
-        },
+            },
+            INGESTOR,
+        ),
         caller="agent_smith",
     )
     message = f"Event {e.event_type} recorded with decision {decision}."
@@ -536,7 +543,8 @@ def _handle_ingest_folder(e: AgentSmithEvent) -> Dict[str, Any]:
                     policy["reason"] = "Sanctuary tag requires explicit consent scope"
                     break
 
-    record = {
+    record = add_system_component(
+        {
         "record_id": "",
         "owner_claim": "miami",
         "event_id": e.event_id,
@@ -552,7 +560,9 @@ def _handle_ingest_folder(e: AgentSmithEvent) -> Dict[str, Any]:
         "sensitivity_tags": sorted(tags),
         "consent_id": consent_id,
         "decision": decision,
-    }
+        },
+        INGESTOR,
+    )
 
     data_used = {
         "path": folder_path,
@@ -581,7 +591,8 @@ def _handle_ingest_folder(e: AgentSmithEvent) -> Dict[str, Any]:
         stored_id = store_record(record, caller="agent_smith")
 
     append_memory_entry(
-        {
+        add_system_component(
+            {
             "source": "agent_smith",
             "type": e.event_type,
             "summary": f"{e.event_type} decision={decision}",
@@ -589,7 +600,9 @@ def _handle_ingest_folder(e: AgentSmithEvent) -> Dict[str, Any]:
             "confidence": e.confidence,
             "tags": [e.event_type.lower()],
             "raw_ref": {"event_id": e.event_id},
-        },
+            },
+            INGESTOR,
+        ),
         caller="agent_smith",
     )
 

@@ -26,6 +26,39 @@ experimentos.
 - `POST /api/kill`: kill switch on/off (con policy).
 - `GET /api/llm/status`: estado de ruteo LLM.
 
+## Presence (JarvOS Voice + Orb)
+`GET /api/status` incluye `presence` con un snapshot determinista de estado.
+
+```json
+{
+  "presence": {
+    "orb_state": "idle | active | thinking | listening | error_safe | locked | stressed",
+    "voice": {
+      "line": "Modo seguro activo. Operando con cautela.",
+      "tone": "calm | alert | neutral | focused",
+      "should_speak": true
+    },
+    "tags": ["limits_ok"]
+  }
+}
+```
+
+Reglas:
+- La orb se deriva solo de `status.presence.orb_state`.
+- La voz se deriva de `status.presence.voice` y es auditable.
+
+## Verificación
+
+### Backend tests
+
+- `.venv/bin/python -m pytest -q omnisystem/tests/unit/test_presence_contract.py`
+- `.venv/bin/python -m pytest -q`
+
+### Frontend smoke check
+
+- `cd desktop/ui && npm install && npm run dev`
+- Checklist: se ve la línea de voz, cambia al refrescar `status`, orb refleja `status.presence.orb_state`.
+
 ## Como correr backend + frontend
 Backend:
 

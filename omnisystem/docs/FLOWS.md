@@ -1,4 +1,4 @@
-# Omnisystem Operational Flows
+# OmniSystem Operational Flows
 
 This document shows the main action flows with concrete CLI and HTTP examples.
 

@@ -160,7 +160,7 @@ def _parse_command(command_str):
     return {"name": parts[0]}
 
 
-class OmnisystemHandler(BaseHTTPRequestHandler):
+class OmniSystemHandler(BaseHTTPRequestHandler):
     def _json(self, code, obj):
         body = json.dumps(obj).encode("utf-8")
         self.send_response(code)
@@ -264,7 +264,7 @@ class OmnisystemHandler(BaseHTTPRequestHandler):
             events = db.fetch_events(limit=1)
             last_event = events[0]["ts"] if events else None
             return {
-                "message": "Omnisystem Core v0 ok",
+                "message": "OmniSystem Core v0 ok",
                 "db_ok": True,
                 "last_event": last_event,
             }
@@ -344,8 +344,8 @@ class OmnisystemHandler(BaseHTTPRequestHandler):
 
 def main():
     db.init_db()
-    server = HTTPServer((HOST, PORT), OmnisystemHandler)
-    print(f"Omnisystem Core v0 listening on http://{HOST}:{PORT}")
+    server = HTTPServer((HOST, PORT), OmniSystemHandler)
+    print(f"OmniSystem Core v0 listening on http://{HOST}:{PORT}")
     server.serve_forever()
 
 

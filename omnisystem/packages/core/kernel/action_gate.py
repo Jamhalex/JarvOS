@@ -197,12 +197,12 @@ def evaluate_airlock_action(
     if phase == "execute" and action_type in EXTERNAL_ACTIONS and actor_role != "agent_smith":
         audit_id = log_audit(
             what=f"AIRLOCK:{phase}:{action_type}",
-            why="External action must be executed by Agent Smith",
+            why="External action must be executed by AgentSmith",
             data_used={"actor_role": actor_role},
             decision="REFUSE",
             confidence=confidence,
         )
-        return {"decision": "REFUSE", "reason": "External actions require Agent Smith", "audit_id": audit_id}
+        return {"decision": "REFUSE", "reason": "External actions require AgentSmith", "audit_id": audit_id}
 
     allowed_caps = set(pack.get("allowed_capabilities") or [])
     if allowed_caps and action_type not in allowed_caps:

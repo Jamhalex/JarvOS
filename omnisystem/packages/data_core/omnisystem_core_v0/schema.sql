@@ -1,4 +1,4 @@
--- Omnisystem Core v0 schema
+-- OmniSystem Core v0 schema
 
 CREATE TABLE IF NOT EXISTS events (
     id INTEGER PRIMARY KEY AUTOINCREMENT,

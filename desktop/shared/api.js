@@ -3,17 +3,23 @@ const FALLBACK_API_URL = "http://127.0.0.1:8000";
 let loggedBaseUrl = null;
 
 function getEnvApiUrl() {
-  if (typeof import.meta === "undefined" || !import.meta.env) return "";
-  return import.meta.env.VITE_OMNISYSTEM_API_URL || "";
+  if (typeof import.meta !== "undefined" && import.meta.env) {
+    return import.meta.env.VITE_OMNISYSTEM_API_URL || "";
+  }
+  if (typeof process !== "undefined" && process.env) {
+    return process.env.VITE_OMNISYSTEM_API_URL || "";
+  }
+  return "";
 }
 
-function isDevOrExperiment() {
-  if (typeof import.meta === "undefined" || !import.meta.env) return false;
-  return Boolean(
-    import.meta.env.DEV ||
-      import.meta.env.MODE === "experiment" ||
-      import.meta.env.VITE_EXPERIMENT === "1"
-  );
+export function isValidApiBaseUrl(value) {
+  if (!value) return false;
+  try {
+    const url = new URL(value);
+    return url.protocol === "http:" || url.protocol === "https:";
+  } catch (err) {
+    return false;
+  }
 }
 
 function normalizeBaseUrl(baseUrl) {
@@ -80,32 +86,39 @@ export function createReadOnlyApiClient(baseUrl) {
   };
 }
 
-export function resolveApiBaseUrl({
-  preferredUrl = "",
-  hostUrl = "",
-  configUrl = "",
-} = {}) {
+export function getApiBaseUrl() {
   const envUrl = getEnvApiUrl();
-  if (preferredUrl) {
-    return { baseUrl: preferredUrl, source: "override" };
+  if (isValidApiBaseUrl(envUrl)) {
+    return normalizeBaseUrl(envUrl);
   }
-  if (envUrl) {
-    return { baseUrl: envUrl, source: "env" };
-  }
-  if (hostUrl) {
-    return { baseUrl: hostUrl, source: "host" };
-  }
-  if (configUrl) {
-    return { baseUrl: configUrl, source: "config" };
-  }
-  if (isDevOrExperiment()) {
-    return { baseUrl: FALLBACK_API_URL, source: "fallback" };
-  }
-  return { baseUrl: "", source: "none" };
+  return FALLBACK_API_URL;
 }
 
-export function resolveApiUrl(configUrl = "", options = {}) {
-  return resolveApiBaseUrl({ configUrl, ...options }).baseUrl;
+export function resolveConnectionState({
+  forceDemo = false,
+  healthOk = false,
+  fetchOk = true,
+} = {}) {
+  if (forceDemo) return "demo";
+  if (!healthOk || fetchOk === false) return "error";
+  return "connected";
+}
+
+export function resolveApiBaseUrl({
+  preferredUrl = "",
+} = {}) {
+  if (preferredUrl && isValidApiBaseUrl(preferredUrl)) {
+    return { baseUrl: normalizeBaseUrl(preferredUrl), source: "override" };
+  }
+  const envUrl = getEnvApiUrl();
+  if (isValidApiBaseUrl(envUrl)) {
+    return { baseUrl: normalizeBaseUrl(envUrl), source: "env" };
+  }
+  return { baseUrl: FALLBACK_API_URL, source: "fallback" };
+}
+
+export function resolveApiUrl(preferredUrl = "", options = {}) {
+  return resolveApiBaseUrl({ preferredUrl, ...options }).baseUrl;
 }
 
 export function logApiBaseUrl(baseUrl) {

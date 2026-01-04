@@ -1,4 +1,4 @@
-# Omnisystem MVP
+# OmniSystem MVP
 
 Local MVP with SQLite, Flask API, and a calm CLI.
 
@@ -20,9 +20,9 @@ Visit: `http://127.0.0.1:7331`
 python3 omnishell.py
 ```
 
-## Validate Agent Smith -> Data Core
+## Validate AgentSmith -> DataCore
 1. Start server: `python3 app.py`
-2. Load Agent Smith in the browser.
+2. Load AgentSmith in the browser.
 3. Browse YouTube for 30-60 seconds.
 4. In another terminal, run:
 ```
@@ -41,10 +41,10 @@ curl -sS -X POST http://127.0.0.1:7331/interact \
 6. Press Borrar todo, then Confirmar (Irreversible), then check Recibos.
 
 ## Troubleshooting
-- If Agent Smith cannot reach `http://127.0.0.1:7331`, confirm the server is running.
-- Ensure Agent Smith has host permissions for `127.0.0.1`.
-- Some browsers restrict localhost fetch for Agent Smith; if so, re-check permissions and reload.
-- Fallback still works: Agent Smith continues with local storage when core is offline.
+- If AgentSmith cannot reach `http://127.0.0.1:7331`, confirm the server is running.
+- Ensure AgentSmith has host permissions for `127.0.0.1`.
+- Some browsers restrict localhost fetch for AgentSmith; if so, re-check permissions and reload.
+- Fallback still works: AgentSmith continues with local storage when core is offline.
 - Delete-all receipts are written to `receipts.log` in this folder.
 - If no time-based data appears, verify TIME_UPDATE events are arriving in the DB (try `/events?limit=50`).
 

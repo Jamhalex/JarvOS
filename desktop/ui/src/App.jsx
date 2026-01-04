@@ -1,8 +1,10 @@
 import React, { useEffect, useMemo, useState } from "react";
 import {
   createApiClient,
+  getApiBaseUrl,
+  isValidApiBaseUrl,
   logApiBaseUrl,
-  resolveApiBaseUrl,
+  resolveConnectionState,
 } from "../../shared/api.js";
 import ChatPanel from "./components/ChatPanel.jsx";
 import AirlockPanel from "./components/AirlockPanel.jsx";
@@ -28,16 +30,6 @@ function airlockConsentDefaults(plan) {
 function loadLocalSettings() {
   const raw = localStorage.getItem(SETTINGS_KEY);
   return raw ? JSON.parse(raw) : {};
-}
-
-async function loadConfigFile() {
-  try {
-    const res = await fetch("/config.json", { cache: "no-store" });
-    if (!res.ok) return {};
-    return await res.json();
-  } catch (err) {
-    return {};
-  }
 }
 
 function safePortFromUrl(url) {
@@ -79,40 +71,61 @@ export default function App() {
   const [modelStatus, setModelStatus] = useState("");
   const [modelHint, setModelHint] = useState("");
   const [modelPullName, setModelPullName] = useState("");
+  const [forceDemo, setForceDemo] = useState(false);
+  const [connectionState, setConnectionState] = useState("unknown");
+  const [connectionError, setConnectionError] = useState("");
+  const [connectionLoading, setConnectionLoading] = useState(false);
 
   const api = useMemo(() => createApiClient(apiUrl), [apiUrl]);
 
   useEffect(() => {
     const boot = async () => {
       const saved = loadLocalSettings();
-      const config = await loadConfigFile();
-      const hostUrl =
-        typeof window !== "undefined" ? window.__OMNISYSTEM_API_URL__ || "" : "";
-      const { baseUrl, source } = resolveApiBaseUrl({
-        preferredUrl: saved.apiUrl || "",
-        hostUrl,
-        configUrl: config.apiUrl || "",
-      });
-      setApiUrl(baseUrl);
-      logApiBaseUrl(baseUrl);
-      setPort(saved.port || safePortFromUrl(baseUrl));
+      const baseUrl = getApiBaseUrl();
+      const savedUrl = (saved.apiUrl || "").trim();
+      const nextUrl =
+        savedUrl && isValidApiBaseUrl(savedUrl) ? savedUrl : baseUrl;
+      setApiUrl(nextUrl);
+      logApiBaseUrl(nextUrl);
+      setPort(saved.port || safePortFromUrl(nextUrl));
       setInsecureTls(Boolean(saved.insecureTls));
-      if (source === "override") {
+      if (savedUrl && isValidApiBaseUrl(savedUrl)) {
         setSettingsHint("Using saved API URL override.");
-      } else if (source === "env") {
-        setSettingsHint("Using environment API URL.");
-      } else if (source === "host") {
-        setSettingsHint("Using host-provided API URL.");
-      } else if (source === "config") {
-        setSettingsHint("Using config.json for API URL.");
-      } else if (source === "fallback") {
-        setSettingsHint("Using local dev fallback API URL.");
       } else {
-        setSettingsHint("Set the API URL to begin.");
+        setSettingsHint("Using default API URL.");
       }
     };
     boot();
   }, []);
+
+  useEffect(() => {
+    if (!apiUrl) {
+      setConnectionState("error");
+      setConnectionError("API URL no configurado.");
+      setConnectionLoading(false);
+      return;
+    }
+    const checkConnection = async () => {
+      if (forceDemo) {
+        setConnectionState("demo");
+        setConnectionError("");
+        setConnectionLoading(false);
+        return;
+      }
+      setConnectionLoading(true);
+      const healthRes = await api.get("/health");
+      const nextState = resolveConnectionState({
+        forceDemo,
+        healthOk: healthRes.ok,
+      });
+      setConnectionState(nextState);
+      setConnectionError(
+        healthRes.ok ? "" : healthRes.data.error || "No se pudo conectar."
+      );
+      setConnectionLoading(false);
+    };
+    checkConnection();
+  }, [apiUrl, api, forceDemo]);
 
   useEffect(() => {
     if (!apiUrl) return;
@@ -277,6 +290,11 @@ export default function App() {
   };
 
   const saveSettings = async () => {
+    const trimmedApi = apiUrl.trim();
+    if (trimmedApi && !isValidApiBaseUrl(trimmedApi)) {
+      setSettingsHint("API URL invalida. Usa http(s)://host:puerto.");
+      return;
+    }
     const next = {
       apiUrl,
       port,
@@ -328,6 +346,62 @@ export default function App() {
         <h1>JarvOS Desktop UI</h1>
         <p>Unified desktop workflow for Airlock, Consent, and Audit.</p>
         <p className="hint">Fuente: {apiUrl || "no configurado"}</p>
+        <p className="hint">
+          Conexión:{" "}
+          <span
+            className={`connection-pill ${
+              connectionState === "connected"
+                ? "real"
+                : connectionState === "demo"
+                  ? "demo"
+                  : "error"
+            }`}
+          >
+            {connectionState === "connected"
+              ? "CONNECTED"
+              : connectionState === "demo"
+                ? "DEMO"
+                : "ERROR"}
+          </span>
+        </p>
+        {connectionError ? (
+          <div className="status-error">{connectionError}</div>
+        ) : null}
+        <div className="status-actions">
+          <label className="hint force-demo-toggle">
+            <input
+              type="checkbox"
+              checked={forceDemo}
+              onChange={(event) => setForceDemo(event.target.checked)}
+            />
+            Force Demo
+          </label>
+          {connectionState === "error" ? (
+            <button
+              className="retry-button"
+              onClick={() => {
+                if (!apiUrl) return;
+                setConnectionLoading(true);
+                api.get("/health").then((healthRes) => {
+                  const nextState = resolveConnectionState({
+                    forceDemo,
+                    healthOk: healthRes.ok,
+                  });
+                  setConnectionState(nextState);
+                  setConnectionError(
+                    healthRes.ok
+                      ? ""
+                      : healthRes.data.error || "No se pudo conectar."
+                  );
+                  setConnectionLoading(false);
+                });
+              }}
+              disabled={connectionLoading}
+            >
+              {connectionLoading ? "Reintentando..." : "Retry"}
+            </button>
+          ) : null}
+        </div>
       </header>
       <main>
         <FrankensteinPanel api={api} apiUrl={apiUrl} />

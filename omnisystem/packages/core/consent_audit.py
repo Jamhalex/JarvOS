@@ -4,6 +4,7 @@ import uuid
 from datetime import datetime, timezone
 from typing import Any, Dict, Optional
 
+from omnisystem.packages.core.kernel.names import PRODUCT, canonical_component, component_from_payload
 
 def _runtime_dir() -> str:
     return os.environ.get(
@@ -107,6 +108,16 @@ def log_audit(
         "user_visible": user_visible,
         "deletable": deletable,
     }
+    component = ""
+    if metadata is not None:
+        component = component_from_payload(metadata)
+    if not component:
+        component = component_from_payload(data_used)
+    if not component:
+        component = canonical_component(what)
+    entry["system"] = PRODUCT
+    if component:
+        entry["component"] = component
     if metadata is not None:
         entry["metadata"] = metadata
     runtime_dir = _ensure_runtime()

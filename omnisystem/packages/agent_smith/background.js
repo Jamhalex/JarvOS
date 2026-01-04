@@ -73,7 +73,7 @@ async function postJson(url, body) {
   }
 }
 
-function postToOmnisystem(eventObj) {
+function postToOmniSystem(eventObj) {
   const now = Date.now();
   rollMinute(now);
   // Hard cap to prevent event spam and keep CPU usage low.
@@ -167,7 +167,7 @@ function addTimeToDomain(domain, ms, meta) {
     const usageStats = data.usageStats || {};
     usageStats[domain] = (usageStats[domain] || 0) + ms;
     chrome.storage.local.set({ usageStats });
-    postToOmnisystem({
+    postToOmniSystem({
       source: "extension",
       type: "TIME_UPDATE",
       domain,
@@ -246,7 +246,7 @@ function handleTabChange(newTabId, newDomain) {
       revisitCount: count,
     });
     startActiveTracking(now);
-    postToOmnisystem({
+    postToOmniSystem({
       source: "extension",
       type: "TAB_CHANGE",
       domain: newDomain,
@@ -308,7 +308,7 @@ chrome.idle.onStateChanged.addListener((state) => {
     if (activeState.tabId && activeState.domain) {
       const newSessionId = makeSessionId();
       updateActiveTracking({ sessionId: newSessionId });
-      postToOmnisystem({
+      postToOmniSystem({
         source: "extension",
         type: "USER_IDLE_END",
         domain: activeState.domain,
@@ -327,7 +327,7 @@ chrome.idle.onStateChanged.addListener((state) => {
     activeState.idleStartedAt = now;
     stopActiveTracking(now);
     if (activeState.domain) {
-      postToOmnisystem({
+      postToOmniSystem({
         source: "extension",
         type: "USER_IDLE_START",
         domain: activeState.domain,
@@ -361,7 +361,7 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
       });
     }
 
-    postToOmnisystem({
+    postToOmniSystem({
       source: "extension",
       type: "SIGNAL_TICK",
       domain: hostname,
@@ -424,7 +424,7 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
     const hostname = details.hostname;
     const action = details.action;
     if (hostname && action) {
-      postToOmnisystem({
+      postToOmniSystem({
         source: "extension",
         type: "UI_ACTION",
         domain: hostname,
@@ -444,7 +444,7 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
     const hostname = details.hostname;
     const action = details.action;
     if (hostname && action) {
-      postToOmnisystem({
+      postToOmniSystem({
         source: "extension",
         type: "ACTION_EXECUTED",
         domain: hostname,
@@ -478,7 +478,7 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
     const riskStats = data.riskStats || {};
     riskStats[hostname] = (riskStats[hostname] || 0) + 1;
     chrome.storage.local.set({ riskStats }, () => {
-      postToOmnisystem({
+      postToOmniSystem({
         source: "extension",
         type: "ATTENTION_PATTERN_DETECTED",
         domain: hostname,

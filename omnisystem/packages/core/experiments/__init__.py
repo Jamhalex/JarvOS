@@ -1,1 +1,1 @@
-"""Experiment flag helpers for Omnisystem."""
+"""Experiment flag helpers for OmniSystem."""

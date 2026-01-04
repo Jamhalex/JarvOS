@@ -1,5 +1,5 @@
 """
-Omnisystem MVP DB helpers.
+OmniSystem MVP DB helpers.
 """
 
 import json

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Omnisystem MVP CLI.
+OmniSystem MVP CLI.
 """
 
 import json

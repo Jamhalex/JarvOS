@@ -1,5 +1,5 @@
 """
-Omnisystem MVP local HTTP API.
+OmniSystem MVP local HTTP API.
 """
 
 import json

@@ -1,5 +1,5 @@
 [Unit]
-Description=JarvOS Data Core API
+Description=JarvOS DataCore API
 After=network.target
 
 [Service]

@@ -1,7 +1,7 @@
-# Omnisystem Migration Log (2025-12-19)
+# OmniSystem Migration Log (2025-12-19)
 
 ## Summary
-Repo reorganized to match Omnisystem pillars without changing runtime logic.
+Repo reorganized to match OmniSystem pillars without changing runtime logic.
 
 ## Moves
 - `digital_spirituality_extension/` -> `omnisystem/packages/agent_smith/`
@@ -27,7 +27,7 @@ Repo reorganized to match Omnisystem pillars without changing runtime logic.
 - `omnisystem/packages/ui/README.md` (UI placeholder)
 
 ## TODO
-- Agent Smith runtime payloads still use `source: "extension"` for compatibility; decide when to align event source names with `agent_smith`.
+- AgentSmith runtime payloads still use `source: "extension"` for compatibility; decide when to align event source names with `agent_smith`.
 
 ## Moved to agent_smith
 - None in this pass (extension artifacts already under `omnisystem/packages/agent_smith/`).

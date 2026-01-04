@@ -1,4 +1,4 @@
-# Data Core Vault
+# DataCore Vault
 
 ## Inventory vs Copy
 - inventory: store metadata only (paths, sizes, timestamps)

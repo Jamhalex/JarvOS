@@ -25,6 +25,7 @@ from omnisystem.packages.core.policy.packs.loader import (
     load_active_pack,
     set_active_pack,
 )
+from omnisystem.packages.core.kernel.names import INGESTOR
 
 
 def _load_event(path: str) -> dict:
@@ -33,7 +34,7 @@ def _load_event(path: str) -> dict:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Agent Smith CLI")
+    parser = argparse.ArgumentParser(description=f"{INGESTOR} CLI")
     sub = parser.add_subparsers(dest="cmd", required=True)
     submit = sub.add_parser("submit", help="Submit an event JSON file")
     submit.add_argument("path", help="Path to event JSON")

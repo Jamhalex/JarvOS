@@ -37,7 +37,7 @@ def _ensure_tls(keys_dir: str) -> None:
     subject = issuer = x509.Name(
         [
             x509.NameAttribute(NameOID.COUNTRY_NAME, "US"),
-            x509.NameAttribute(NameOID.ORGANIZATION_NAME, "Omnisystem"),
+            x509.NameAttribute(NameOID.ORGANIZATION_NAME, "OmniSystem"),
             x509.NameAttribute(NameOID.COMMON_NAME, "localhost"),
         ]
     )

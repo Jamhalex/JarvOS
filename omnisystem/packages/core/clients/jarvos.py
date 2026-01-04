@@ -17,6 +17,7 @@ import sys
 import urllib.request
 import urllib.error
 
+from omnisystem.packages.core.kernel.names import CORE
 
 API = "http://127.0.0.1:7777"
 
@@ -117,7 +118,7 @@ def cmd_consent_revoke(args):
 
 
 def main():
-    p = argparse.ArgumentParser(prog="jarvos", description="JarvOS CLI Client")
+    p = argparse.ArgumentParser(prog="jarvos", description=f"{CORE} CLI Client")
     sub = p.add_subparsers(dest="cmd", required=True)
 
     focus = sub.add_parser("focus")

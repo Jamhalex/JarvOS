@@ -1,7 +1,7 @@
 # JarvOS Constitution
 Compiled from the Digital Spirituality Manifesto
 
-This constitution governs all JarvOS kernel decisions, Omnisystem modules, and interface behaviors.
+This constitution governs all JarvOS kernel decisions, OmniSystem modules, and interface behaviors.
 
 ## Definitions
 - **Action**: Any operation performed by JarvOS that affects the user, their data, their environment, or external systems.
@@ -163,4 +163,3 @@ inaction → clarification → minimal safe action
 JarvOS must always retain the ability to say:
 “I do not know enough to act safely.”
 EOF
-

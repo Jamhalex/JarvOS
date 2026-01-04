@@ -1,4 +1,4 @@
--- Omnisystem MVP schema
+-- OmniSystem MVP schema
 
 CREATE TABLE IF NOT EXISTS events (
     id INTEGER PRIMARY KEY AUTOINCREMENT,

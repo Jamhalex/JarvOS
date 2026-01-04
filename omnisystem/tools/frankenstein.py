@@ -331,7 +331,7 @@ def _fallback_proposal_text(intent: str) -> str:
     )
 
 
-def run_intent(intent: str) -> Dict[str, Any]:
+def run_intent(intent: str, route: str = "", model: str = "") -> Dict[str, Any]:
     start = time.monotonic()
     timestamp = datetime.now(timezone.utc).isoformat()
     state_before = "UNKNOWN"
@@ -361,11 +361,13 @@ def run_intent(intent: str) -> Dict[str, Any]:
             "audit_event_id": None,
             "timestamp": timestamp,
             "blocked_by_kill_switch": True,
+            "route": route,
+            "model": "fallback",
         }
 
     registry = _build_registry()
     action_type = _choose_action_type(intent, "")
-    llm_result = generate_proposal(intent, registry.list_action_info())
+    llm_result = generate_proposal(intent, registry.list_action_info(), route=route, model_hint=model)
     llm_mode = "ollama" if llm_result.get("ok") else "fallback"
     confidence = 0.0
     if llm_result.get("ok"):
@@ -415,6 +417,8 @@ def run_intent(intent: str) -> Dict[str, Any]:
         "audit_event_id": audit_event_id,
         "timestamp": timestamp,
         "blocked_by_kill_switch": False,
+        "route": llm_result.get("route") or route,
+        "model": llm_result.get("model") or model or llm_mode,
     }
 
 

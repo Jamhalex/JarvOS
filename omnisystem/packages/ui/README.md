@@ -1,3 +1,3 @@
 # UI
 
-Placeholder for Omnisystem UI surfaces.
+Placeholder for OmniSystem UI surfaces.

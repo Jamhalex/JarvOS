@@ -1,7 +1,7 @@
-# Omnisystem MVP
+# OmniSystem MVP
 
-## What Omnisystem Is (MVP Scope)
-Omnisystem is a governed action execution system that enforces who can request
+## What OmniSystem Is (MVP Scope)
+OmniSystem is a governed action execution system that enforces who can request
 an action, who must approve it, and when it is allowed to execute.
 
 The MVP proves one core idea:
@@ -55,7 +55,7 @@ Output:
 ACTION_EXECUTED
 ```
 
-## Agent Smith (Browser Agent MVP)
+## AgentSmith (Browser Agent MVP)
 Location:
 `omnisystem/packages/agent_smith/`
 
@@ -66,7 +66,7 @@ What it does:
 - Exposes a popup dashboard with time, risk level, and reflection prompt.
 
 Quick test:
-1. Load Agent Smith via `chrome://extensions` → Developer Mode → Load unpacked.
+1. Load AgentSmith via `chrome://extensions` → Developer Mode → Load unpacked.
 2. Select `omnisystem/packages/agent_smith/`.
 3. Visit `https://www.youtube.com` and wait 5 seconds for the scan.
-4. Open the Agent Smith popup to verify time + alerts + risk level.
+4. Open the AgentSmith popup to verify time + alerts + risk level.

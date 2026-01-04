@@ -1,20 +1,28 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# ─────────────────────────────────────────────────────────────
-# JarvOS — Full Stack Launcher (Experiment / Frankenstein)
-# Backend: Lab Server
-# Frontend: Vite UI
-# ─────────────────────────────────────────────────────────────
-
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 BACKEND_DIR="$ROOT_DIR"
 FRONTEND_DIR="$ROOT_DIR/desktop/ui"
 
+KILL_EXISTING=0
+for arg in "$@"; do
+  case "$arg" in
+    --kill-existing)
+      KILL_EXISTING=1
+      ;;
+    -h|--help)
+      echo "Usage: ./run-jarvos.sh [--kill-existing]"
+      exit 0
+      ;;
+  esac
+done
+
 API_HOST="127.0.0.1"
 API_PORT="8000"
+API_FALLBACK_PORT="8001"
 API_URL="http://${API_HOST}:${API_PORT}"
-UI_HOST="127.0.0.1"
+UI_HOST="localhost"
 UI_PORT="5173"
 UI_URL="http://${UI_HOST}:${UI_PORT}"
 
@@ -52,51 +60,93 @@ ensure_port_free() {
   fi
 }
 
+choose_backend_port() {
+  local pids=""
+  pids=$(find_pids_on_port "$API_PORT")
+  if [ -n "$pids" ]; then
+    echo "   ⚠️  Port $API_PORT (backend) is in use by PID(s): $pids"
+    if [ "$KILL_EXISTING" -eq 1 ]; then
+      kill $pids 2>/dev/null || true
+      sleep 0.5
+    else
+      read -r -p "   Kill them? [y/N] " reply
+      if [[ "$reply" =~ ^[Yy]$ ]]; then
+        kill $pids 2>/dev/null || true
+        sleep 0.5
+      else
+        API_PORT="$API_FALLBACK_PORT"
+        pids=$(find_pids_on_port "$API_PORT")
+        if [ -n "$pids" ]; then
+          echo "   ❌ Port $API_PORT (fallback backend) is in use by PID(s): $pids"
+          echo "   Aborting to avoid port conflict."
+          exit 1
+        fi
+        API_URL="http://${API_HOST}:${API_PORT}"
+      fi
+    fi
+  fi
+}
+
+wait_for_health() {
+  local url="$1"
+  local attempts=10
+  local delay=0.2
+  for _ in $(seq 1 "$attempts"); do
+    if curl -s "$url/health" >/dev/null; then
+      return 0
+    fi
+    sleep "$delay"
+  done
+  return 1
+}
+
+write_ui_env() {
+  local env_path="$FRONTEND_DIR/.env.development.local"
+  printf "VITE_OMNISYSTEM_API_URL=%s\n" "$API_URL" > "$env_path"
+}
+
 echo "🧠 JarvOS launcher"
 echo "────────────────────────────────────────"
+
+echo "🔎 Checking ports…"
+choose_backend_port
+ensure_port_free "$UI_PORT" "frontend"
+echo
+
 echo "Root:        $ROOT_DIR"
 echo "Experiment:  frankenstein"
 echo "API URL:     $API_URL"
 echo "UI URL:      $UI_URL"
 echo
 
-echo "🔎 Checking ports…"
-ensure_port_free "$API_PORT" "backend"
-ensure_port_free "$UI_PORT" "frontend"
-echo
+mkdir -p "$ROOT_DIR/sandbox/logs"
 
-# ── Backend ────────────────────────────────────────────────
 echo "🚀 Starting backend (Lab Server)…"
 cd "$BACKEND_DIR"
 
 export OMNISYSTEM_EXPERIMENT=frankenstein
+export OMNISYSTEM_LAB_HOST="$API_HOST"
+export OMNISYSTEM_LAB_PORT="$API_PORT"
 
-# run backend in background
 .venv/bin/python -m omnisystem.tools.lab_server \
   > sandbox/logs/backend.log 2>&1 &
 
 BACKEND_PID=$!
-echo "   Backend PID: $BACKEND_PID"
 
-# wait a moment for server to bind
-sleep 1.5
-
-# quick health check
-if curl -s "$API_URL/health" >/dev/null; then
+if wait_for_health "$API_URL"; then
   echo "   ✅ Backend is up"
 else
   echo "   ❌ Backend did not respond. Check sandbox/logs/backend.log"
   exit 1
 fi
 
-# ── Frontend ───────────────────────────────────────────────
 echo
 echo "🎨 Starting frontend (Vite)…"
 cd "$FRONTEND_DIR"
 
 export VITE_OMNISYSTEM_API_URL="$API_URL"
+write_ui_env
 
-# ensure deps
 if [ ! -d node_modules ]; then
   echo "   Installing frontend dependencies…"
   npm install
@@ -106,9 +156,7 @@ npm run dev -- --host "$UI_HOST" --port "$UI_PORT" \
   > "$ROOT_DIR/sandbox/logs/frontend.log" 2>&1 &
 
 FRONTEND_PID=$!
-echo "   Frontend PID: $FRONTEND_PID"
 
-# ── Final ──────────────────────────────────────────────────
 echo
 echo "🎬 JarvOS is waking up…"
 echo "────────────────────────────────────────"
@@ -122,6 +170,5 @@ echo "🎨 Frontend logs:  sandbox/logs/frontend.log"
 echo
 echo "Press Ctrl+C to stop everything."
 
-# Wait forever, kill children on exit
 trap "echo; echo '🛑 Shutting down JarvOS…'; kill $BACKEND_PID $FRONTEND_PID" INT TERM
 wait

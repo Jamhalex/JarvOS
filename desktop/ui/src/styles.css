@@ -265,6 +265,11 @@ label {
   animation: orbThink 1.2s ease-in-out infinite;
 }
 
+.orb-active {
+  background: radial-gradient(circle at 30% 30%, #ffd8b3, #b85a2f);
+  animation: orbPulse 2.6s ease-in-out infinite;
+}
+
 .orb-speaking {
   background: radial-gradient(circle at 30% 30%, #ffd8d1, #b3562f);
   animation: orbSpeak 0.9s ease-in-out infinite;
@@ -662,44 +667,52 @@ label {
   text-align: center;
 }
 
-.cinematic-input {
-  display: grid;
-  grid-template-columns: 1fr auto;
-  gap: 8px;
+.presence-voice {
+  font-size: 15px;
+  font-weight: 600;
+  text-align: center;
+  padding: 8px 12px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.8);
+  border: 1px solid rgba(30, 28, 24, 0.12);
+  transition: transform 0.3s ease, box-shadow 0.3s ease, opacity 0.3s ease;
 }
 
-.cinematic-chat {
-  display: grid;
-  gap: 6px;
-  font-size: 12px;
+.presence-voice.is-updated {
+  transform: translateY(-1px);
+  box-shadow: 0 10px 20px rgba(184, 90, 47, 0.18);
 }
 
-.cinematic-chat .line {
-  padding: 6px 8px;
-  border-radius: 8px;
-  background: #fff4e2;
-  color: var(--ink);
-}
-
-.cinematic-chat .line.jarvos {
-  background: #e9f0ef;
+.presence-voice.tone-calm {
   color: var(--accent-2);
 }
 
-.cinematic-details summary {
-  cursor: pointer;
-  font-size: 12px;
+.presence-voice.tone-alert {
+  color: #8a2f2f;
+}
+
+.presence-voice.tone-focused {
+  color: #b85a2f;
+}
+
+.presence-voice.tone-neutral {
+  color: var(--ink);
+}
+
+.presence-meta {
+  display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 11px;
   color: var(--muted);
 }
 
-.cinematic-details pre {
-  background: #111;
-  color: #f2f2f2;
-  padding: 8px;
-  border-radius: 8px;
-  white-space: pre-wrap;
-  font-size: 11px;
-  margin-top: 6px;
+.presence-tag {
+  padding: 4px 8px;
+  border-radius: 999px;
+  background: #f3ede2;
+  border: 1px solid rgba(28, 24, 20, 0.1);
 }
 
 @media (max-width: 720px) {

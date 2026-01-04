@@ -1,21 +1,38 @@
-# Omnisystem
+# OmniSystem
 
-Omnisystem = JarvOS + Agent Smith + Data Core. JarvOS is the interface/execution
-layer, Agent Smith is the agent (collector/representative), and Data Core is the
-vault/registry. JarvOS is inactive until Agent Smith + Data Core work is complete.
+OmniSystem = JarvOS + AgentSmith + DataCore. JarvOS is the interface/execution
+layer, AgentSmith is the agent (collector/representative), and DataCore is the
+vault/registry. JarvOS is inactive until AgentSmith + DataCore work is complete.
 
-Omnisystem is a local-first, voice-first continuity operating system that protects
+OmniSystem is a local-first, voice-first continuity operating system that protects
 a user's health, attention, agency, and execution across devices. It is built
 as a governed action execution system: clients request actions, the kernel
 enforces policy and consent, and every decision is auditable.
 
-## What Omnisystem Is
-Omnisystem is designed around one core idea: sensitive actions should require
+## What OmniSystem Is
+OmniSystem is designed around one core idea: sensitive actions should require
 confirmation from a separate, trusted channel before execution. This creates
 an enforceable, multi-device security boundary.
 
 If you are looking for the concrete MVP scope and demo flow, see:
 - `omnisystem/docs/MVP.md`
+
+## Diagram (Text)
+```
+[OmniSystem]
+  |-- [JarvOS]
+  |-- [DataCore]
+  `-- [AgentSmith]
+```
+
+## Vocabulary
+**OmniSystem:** The complete system: runtime, policies, audit, APIs, and tools. It contains JarvOS, DataCore, and AgentSmith as first-class components.
+
+**JarvOS:** The sovereign, explainable cognitive core operating under human authority. It orchestrates capabilities and enforces policy; it is not a generic assistant.
+
+**DataCore:** The storage, timeline, audit, snapshot, export, and retention subsystem. It is the memory and audit spine; it does not decide or act.
+
+**AgentSmith:** The data receptor/ingestor (browser extension, collectors, sensors). It captures and normalizes signals into DataCore with consent; it is not the brain or the primary UI.
 
 ## Core Principles
 - One brain, many terminals
@@ -166,8 +183,8 @@ python3 -m unittest discover -s omnisystem/packages/core/tests
 - `omnisystem/packages/core/tests/`: unit and integration tests
 - `omnisystem/docs/`: architecture, flows, MVP, and testing
 - `omnisystem/packages/core/protocols/`: event and protocol notes
-- `omnisystem/packages/agent_smith/`: Agent Smith (agent collector/representative)
-- `omnisystem/packages/data_core/`: Data Core (vault/registry)
+- `omnisystem/packages/agent_smith/`: AgentSmith (agent collector/representative)
+- `omnisystem/packages/data_core/`: DataCore (vault/registry)
 - `omnisystem/packages/jarvos/`: JarvOS interface placeholder (inactive)
 - `omnisystem/packages/ui/`: UI surfaces (MVP included)
 - `VERSION`: project version marker

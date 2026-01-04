@@ -4,6 +4,7 @@ import uuid
 from typing import List
 
 from omnisystem.packages.core.consent_audit import log_audit
+from omnisystem.packages.core.kernel.names import CORE, add_system_component
 from omnisystem.packages.core.llm.cllm_runtime import build_insight_response
 from omnisystem.packages.jarvos.contracts import InsightResponse, QueryRequest
 from omnisystem.packages.jarvos.datacore import get_default_data_core
@@ -13,7 +14,7 @@ def respond(query_request: QueryRequest) -> InsightResponse:
     if source != "agent_smith":
         audit_id = log_audit(
             what="jarvos_read_query",
-            why="Rejected: input must be routed by Agent Smith",
+            why="Rejected: input must be routed by AgentSmith",
             data_used={"source": source},
             decision="REFUSE",
             confidence=1.0,
@@ -25,17 +26,17 @@ def respond(query_request: QueryRequest) -> InsightResponse:
     except Exception as exc:
         audit_id = log_audit(
             what="jarvos_read_query",
-            why="Data Core API unavailable",
+            why="DataCore API unavailable",
             data_used={"error": str(exc)},
             decision="REFUSE",
             confidence=0.0,
         )
         return InsightResponse(
-            answer="Data Core API unavailable.",
+            answer="DataCore API unavailable.",
             item_ids=[],
             audit_id=audit_id,
             confidence=0.0,
-            uncertainty="data core unavailable",
+            uncertainty="DataCore unavailable",
         )
     query = query_request.query.lower()
     matched = []
@@ -50,16 +51,19 @@ def respond(query_request: QueryRequest) -> InsightResponse:
     memory_entry_id = ""
     try:
         memory_entry_id = data_core.append_memory_entry(
-            {
+            add_system_component(
+                {
                 "source": "jarvos",
                 "type": "QUERY",
-                "summary": f"jarvos query: {query_request.query}",
+                "summary": f"JarvOS query: {query_request.query}",
                 "references": matched[:10],
                 "confidence": confidence,
                 "tags": ["query"],
                 "raw_ref": {"query": query_request.query},
                 "entry_id": audit_id,
-            }
+                },
+                CORE,
+            )
         )
     except Exception:
         pass

@@ -10,6 +10,7 @@ const CONNECTION_LABELS = {
 
 const ORB_LABELS = {
   idle: "idle",
+  active: "activo",
   listening: "escuchando",
   thinking: "pensando",
   stressed: "estres",
@@ -49,7 +50,6 @@ export default function FrankensteinPanel({ api, apiUrl }) {
   const [searchResults, setSearchResults] = useState([]);
   const [sensorTranscript, setSensorTranscript] = useState("");
   const [listening, setListening] = useState(false);
-  const [orbState, setOrbState] = useState("idle");
   const [actionHint, setActionHint] = useState("");
   const [stressActive, setStressActive] = useState(false);
   const [stressProgress, setStressProgress] = useState({ current: 0, total: 0 });
@@ -80,11 +80,8 @@ export default function FrankensteinPanel({ api, apiUrl }) {
   const [connectionError, setConnectionError] = useState("");
   const [connectionLoading, setConnectionLoading] = useState(false);
   const [presence, setPresence] = useState(null);
-  const [jarvosLine, setJarvosLine] = useState("");
-  const [sayText, setSayText] = useState("");
-  const [sayHistory, setSayHistory] = useState([]);
-  const [sayDetails, setSayDetails] = useState(null);
-  const [sayLoading, setSayLoading] = useState(false);
+  const [voiceTick, setVoiceTick] = useState(0);
+  const [voicePulse, setVoicePulse] = useState(false);
 
   const canCall = Boolean(apiUrl);
 
@@ -132,7 +129,6 @@ export default function FrankensteinPanel({ api, apiUrl }) {
       setViewModeTs(statusRes.data.view_mode?.ts || "");
       if (statusRes.data.presence) {
         setPresence(statusRes.data.presence);
-        setJarvosLine(statusRes.data.presence?.voice?.line || "");
       }
     } else {
       const failure = statusRes.data.error || "Estado no disponible.";
@@ -170,10 +166,9 @@ export default function FrankensteinPanel({ api, apiUrl }) {
 
   const refreshPresence = async () => {
     if (!apiUrl) return;
-    const res = await api.get("/api/presence");
-    if (res.ok) {
-      setPresence(res.data.presence || null);
-      setJarvosLine(res.data.presence?.voice?.line || "");
+    const res = await api.get("/api/status");
+    if (res.ok && res.data?.presence) {
+      setPresence(res.data.presence);
     }
   };
 
@@ -215,23 +210,16 @@ export default function FrankensteinPanel({ api, apiUrl }) {
   }, [cinematicMode, apiUrl]);
 
   useEffect(() => {
-    let next = "idle";
-    if (loading) {
-      next = "thinking";
-    } else if (listening) {
-      next = "listening";
-    } else if (status.state === "PAUSED" || status.state === "ERROR_SAFE") {
-      next = "error_safe";
-    }
-    setOrbState(next);
-  }, [loading, listening, status.state]);
+    if (!presence?.voice?.line) return;
+    setVoiceTick((prev) => prev + 1);
+  }, [presence?.voice?.line]);
 
   useEffect(() => {
-    if (!response) return;
-    setOrbState("speaking");
-    const timer = setTimeout(() => setOrbState("idle"), 1400);
+    if (!voiceTick) return;
+    setVoicePulse(true);
+    const timer = setTimeout(() => setVoicePulse(false), 800);
     return () => clearTimeout(timer);
-  }, [response]);
+  }, [voiceTick]);
 
   useEffect(() => {
     const command = commandCatalog.find((item) => item.id === selectedCommandId);
@@ -445,11 +433,8 @@ export default function FrankensteinPanel({ api, apiUrl }) {
   };
 
   const effectiveOrbState = useMemo(() => {
-    if (cinematicMode && presence?.orb_state) {
-      return presence.orb_state;
-    }
-    return orbState;
-  }, [cinematicMode, presence, orbState]);
+    return presence?.orb_state || "idle";
+  }, [presence]);
 
   const orbClasses = useMemo(() => {
     return `orb orb-${effectiveOrbState}`;
@@ -510,32 +495,8 @@ export default function FrankensteinPanel({ api, apiUrl }) {
     refreshAll();
   };
 
-  const sendSay = async () => {
-    const trimmed = sayText.trim();
-    if (!trimmed || !canCall || sayLoading) return;
-    if (status.kill_switch || presence?.orb_state === "locked") return;
-    setSayLoading(true);
-    setSayDetails(null);
-    setSayText("");
-    setSayHistory((prev) => [...prev, { role: "user", text: trimmed }].slice(-4));
-    const res = await api.post("/api/say", { text: trimmed, dry_run: true });
-    if (res.ok) {
-      const line = res.data.voice?.line || "Listo.";
-      setPresence(res.data.presence || null);
-      setJarvosLine(line);
-      setSayHistory((prev) =>
-        [...prev, { role: "jarvos", text: line }].slice(-4)
-      );
-      setSayDetails(res.data);
-    } else {
-      const line = res.data.error || "No pude procesarlo.";
-      setSayHistory((prev) =>
-        [...prev, { role: "jarvos", text: line }].slice(-4)
-      );
-      setSayDetails(res.data);
-    }
-    setSayLoading(false);
-  };
+  const voiceLine = presence?.voice?.line || "En espera.";
+  const voiceTone = presence?.voice?.tone || "neutral";
 
   return (
     <section className="panel frankenstein-panel cockpit-panel">
@@ -615,51 +576,38 @@ export default function FrankensteinPanel({ api, apiUrl }) {
                 <div className={`${orbClasses} orb-large`} />
                 <div className="orb-label">{ORB_LABELS[effectiveOrbState]}</div>
               </div>
-              <div className="cinematic-line">
-                {jarvosLine || presence?.voice?.line || "En espera."}
+              <div
+                className={`presence-voice tone-${voiceTone} ${
+                  voicePulse ? "is-updated" : ""
+                }`}
+              >
+                {voiceLine}
               </div>
               {status.kill_switch ? (
                 <div className="command-banner">
                   Kill switch activo: entrada bloqueada.
                 </div>
               ) : null}
-              <div className="cinematic-input">
-                <input
-                  value={sayText}
-                  onChange={(event) => setSayText(event.target.value)}
-                  onKeyDown={(event) => {
-                    if (event.key === "Enter") {
-                      sendSay();
-                    }
-                  }}
-                  placeholder="JarvOS, ..."
-                  disabled={status.kill_switch || sayLoading}
-                />
-                <button
-                  type="button"
-                  onClick={sendSay}
-                  disabled={status.kill_switch || sayLoading || !sayText.trim()}
-                >
-                  {sayLoading ? "Procesando..." : "Enviar"}
-                </button>
+              <div className="presence-meta">
+                <span className="presence-tag">Fuente: status.presence.voice</span>
+                {presence?.voice?.should_speak ? (
+                  <span className="presence-tag">should_speak</span>
+                ) : null}
               </div>
-              <div className="cinematic-chat">
-                {sayHistory.map((entry, index) => (
-                  <div key={`${entry.role}-${index}`} className={`line ${entry.role}`}>
-                    {entry.text}
-                  </div>
-                ))}
-              </div>
-              {sayDetails ? (
-                <details className="cinematic-details">
-                  <summary>Detalles</summary>
-                  <pre>{JSON.stringify(sayDetails, null, 2)}</pre>
-                </details>
-              ) : null}
             </div>
           ) : (
-            <div className="hint">
-              Modo cinematografico: voz sintetica y comandos naturales.
+            <div className="cinematic-body">
+              <div
+                className={`presence-voice tone-${voiceTone} ${
+                  voicePulse ? "is-updated" : ""
+                }`}
+              >
+                {voiceLine}
+              </div>
+              <div className="presence-meta">
+                <span className="presence-tag">Voice layer activa</span>
+                <span className="presence-tag">Sin chat libre</span>
+              </div>
             </div>
           )}
         </div>

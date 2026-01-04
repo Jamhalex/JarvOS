@@ -1,4 +1,4 @@
-# Omnisystem Temporality Templates
+# OmniSystem Temporality Templates
 
 ## Purpose
 Define reusable, human, non-statistical temporal expressions. The system must describe observed patterns only, avoid certainty, and never frame repetition as failure.

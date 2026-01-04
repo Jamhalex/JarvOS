@@ -1,4 +1,4 @@
-# Omnisystem Control Room
+# OmniSystem Control Room
 
 ## Run Server + UI
 ```
@@ -9,8 +9,8 @@ Open: https://127.0.0.1:7788/
 
 ## Tabs
 - JarvOS: read-only query and allowed exports (actions gated)
-- Agent Smith: submit events, see negotiation decisions, DSAR cases
-- Data Core: items list, search, and details
+- AgentSmith: submit events, see negotiation decisions, DSAR cases
+- DataCore: items list, search, and details
 - Core: consents and audit log with deletions (if allowed)
 
 ## Safety Boundaries

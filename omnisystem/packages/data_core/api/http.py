@@ -54,6 +54,13 @@ from omnisystem.packages.core.reputation.store import delete_site, get_site, lis
 from omnisystem.packages.core.modes.state import get_mode, set_mode
 from omnisystem.packages.core.kernel.action_gate import evaluate_action
 from omnisystem.packages.core.kernel.state_machine import StateMachine
+from omnisystem.packages.core.kernel.names import (
+    CORE,
+    PRODUCT,
+    STORAGE,
+    add_system_component,
+    component_from_payload,
+)
 from omnisystem.packages.core.policy.recommendations import generate_recommendations
 from omnisystem.packages.jarvos.twin.builder import build_twin
 from omnisystem.packages.jarvos.actions import (
@@ -264,8 +271,7 @@ def _audit_payload(machine: StateMachine, limit: int) -> list:
     for entry in entries:
         data_used = entry.get("data_used") or {}
         actor = data_used.get("actor") or {}
-        out.append(
-            {
+        payload = {
                 "event_id": data_used.get("event_id") or entry.get("entry_id"),
                 "type": entry.get("what"),
                 "decision": entry.get("decision"),
@@ -275,8 +281,12 @@ def _audit_payload(machine: StateMachine, limit: int) -> list:
                 "state_to": data_used.get("next_state") or "",
                 "reason": entry.get("why") or "",
                 "timestamp": entry.get("timestamp") or entry.get("metadata", {}).get("timestamp") or "",
-            }
-        )
+        }
+        component = entry.get("component") or component_from_payload(entry.get("metadata")) or component_from_payload(data_used)
+        payload["system"] = PRODUCT
+        if component:
+            payload["component"] = component
+        out.append(payload)
     return out
 
 
@@ -296,7 +306,9 @@ def _effects_payload(machine: StateMachine, limit: int) -> dict:
 
 
 class DashboardHandler(BaseHTTPRequestHandler):
-    def _json(self, code: int, obj: dict):
+    def _json(self, code: int, obj: dict, component: str = STORAGE):
+        if isinstance(obj, dict):
+            add_system_component(obj, component)
         body = json.dumps(obj, ensure_ascii=True).encode("utf-8")
         self.send_response(code)
         self.send_header("Content-Type", "application/json")
@@ -403,6 +415,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
                     "last_activity": getattr(self.server, "jarvos_last_activity", None),
                     "runtime": _runtime_dir(),
                 },
+                component=CORE,
             )
 
         if parsed.path == "/models/status":
@@ -759,6 +772,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
                     "confidence": response.confidence,
                     "uncertainty": response.uncertainty,
                 },
+                component=CORE,
             )
 
         if parsed.path == "/jarvos/action":
@@ -798,6 +812,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
                     "explanation": result.explanation,
                     "audit_id": result.audit_id,
                 },
+                component=CORE,
             )
 
         if parsed.path == "/airlock/plan":
@@ -1322,7 +1337,7 @@ def main():
         certfile=cert_path,
         server_side=True,
     )
-    print(f"Omnisystem dashboard API listening on https://{host}:{port}")
+    print(f"OmniSystem dashboard API listening on https://{host}:{port}")
     httpd.serve_forever()
 
 
