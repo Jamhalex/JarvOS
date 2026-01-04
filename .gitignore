@@ -14,3 +14,9 @@ omnisystem/.runtime/
 
 # Runtime logs
 logs/audit.log
+
+# Lab runtime data
+sandbox/data/
+sandbox/data_core/
+sandbox/logs/
+*.jsonl
