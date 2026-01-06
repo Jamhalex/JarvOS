@@ -6,6 +6,7 @@ import {
   logApiBaseUrl,
   resolveConnectionState,
 } from "../../shared/api.js";
+
 import ChatPanel from "./components/ChatPanel.jsx";
 import AirlockPanel from "./components/AirlockPanel.jsx";
 import AuditPanel from "./components/AuditPanel.jsx";
@@ -14,6 +15,8 @@ import ModelPanel from "./components/ModelPanel.jsx";
 import SettingsPanel from "./components/SettingsPanel.jsx";
 import Onboarding from "./components/Onboarding.jsx";
 import FrankensteinPanel from "./components/FrankensteinPanel.jsx";
+
+import "./styles.css";
 
 const SETTINGS_KEY = "jarvos_settings";
 const ONBOARDED_KEY = "jarvos_onboarded";
@@ -35,7 +38,7 @@ function loadLocalSettings() {
 function safePortFromUrl(url) {
   try {
     return url ? new URL(url).port || "" : "";
-  } catch (err) {
+  } catch {
     return "";
   }
 }
@@ -49,18 +52,23 @@ export default function App() {
     typeof window !== "undefined" &&
       window.localStorage.getItem(ONBOARDED_KEY) === "1"
   );
+
   const [statusMotor, setStatusMotor] = useState("unknown");
   const [statusModel, setStatusModel] = useState("unknown");
   const [statusData, setStatusData] = useState("unknown");
   const [statusAudit, setStatusAudit] = useState("unknown");
   const [statusBanner, setStatusBanner] = useState("");
+
   const [chatLog, setChatLog] = useState([]);
   const [chatInput, setChatInput] = useState("");
+
   const [auditEntries, setAuditEntries] = useState([]);
   const [auditFilter, setAuditFilter] = useState("");
   const [auditDetail, setAuditDetail] = useState("");
+
   const [airlockPlans, setAirlockPlans] = useState([]);
   const [airlockStatus, setAirlockStatus] = useState("");
+
   const [consents, setConsents] = useState([]);
   const [consentForm, setConsentForm] = useState({
     purpose: "Airlock approval",
@@ -68,9 +76,11 @@ export default function App() {
     retention: "1d",
   });
   const [consentHint, setConsentHint] = useState("");
+
   const [modelStatus, setModelStatus] = useState("");
   const [modelHint, setModelHint] = useState("");
   const [modelPullName, setModelPullName] = useState("");
+
   const [forceDemo, setForceDemo] = useState(false);
   const [connectionState, setConnectionState] = useState("unknown");
   const [connectionError, setConnectionError] = useState("");
@@ -83,18 +93,22 @@ export default function App() {
       const saved = loadLocalSettings();
       const baseUrl = getApiBaseUrl();
       const savedUrl = (saved.apiUrl || "").trim();
+
       const nextUrl =
         savedUrl && isValidApiBaseUrl(savedUrl) ? savedUrl : baseUrl;
+
       setApiUrl(nextUrl);
       logApiBaseUrl(nextUrl);
       setPort(saved.port || safePortFromUrl(nextUrl));
       setInsecureTls(Boolean(saved.insecureTls));
+
       if (savedUrl && isValidApiBaseUrl(savedUrl)) {
         setSettingsHint("Using saved API URL override.");
       } else {
         setSettingsHint("Using default API URL.");
       }
     };
+
     boot();
   }, []);
 
@@ -105,6 +119,7 @@ export default function App() {
       setConnectionLoading(false);
       return;
     }
+
     const checkConnection = async () => {
       if (forceDemo) {
         setConnectionState("demo");
@@ -112,27 +127,32 @@ export default function App() {
         setConnectionLoading(false);
         return;
       }
+
       setConnectionLoading(true);
       const healthRes = await api.get("/health");
       const nextState = resolveConnectionState({
         forceDemo,
         healthOk: healthRes.ok,
       });
+
       setConnectionState(nextState);
       setConnectionError(
         healthRes.ok ? "" : healthRes.data.error || "No se pudo conectar."
       );
       setConnectionLoading(false);
     };
+
     checkConnection();
   }, [apiUrl, api, forceDemo]);
 
   useEffect(() => {
     if (!apiUrl) return;
+
     if (!onboarded) {
       refreshStatus();
       return;
     }
+
     refreshAudit();
     refreshAirlock();
     refreshConsents();
@@ -146,6 +166,7 @@ export default function App() {
     setStatusData("unknown");
     setStatusAudit("unknown");
     setStatusModel("unknown");
+
     const healthRes = await api.get("/health");
     if (healthRes.ok) {
       setStatusMotor("ok");
@@ -159,14 +180,11 @@ export default function App() {
         "No se pudo conectar al motor local. Puedes continuar en modo interfaz."
       );
     }
+
     const modelRes = await api.get("/models/status");
     if (modelRes.ok) {
       const ollama = modelRes.data.ollama || {};
-      if (modelRes.data.ok && ollama.available) {
-        setStatusModel("ok");
-      } else {
-        setStatusModel("degraded");
-      }
+      setStatusModel(modelRes.data.ok && ollama.available ? "ok" : "degraded");
     } else {
       setStatusModel("down");
     }
@@ -184,13 +202,11 @@ export default function App() {
   };
 
   const refreshAirlock = async () => {
-    const qs = airlockStatus ? `?status=${encodeURIComponent(airlockStatus)}` : "";
+    const qs = airlockStatus
+      ? `?status=${encodeURIComponent(airlockStatus)}`
+      : "";
     const res = await api.get(`/airlock/plans${qs}`);
-    if (res.ok) {
-      setAirlockPlans(res.data.plans || []);
-    } else {
-      setAirlockPlans([]);
-    }
+    setAirlockPlans(res.ok ? res.data.plans || [] : []);
   };
 
   const refreshConsents = async () => {
@@ -210,6 +226,7 @@ export default function App() {
       setModelStatus(res.data.error || "Model status unavailable");
       return;
     }
+
     const ollama = res.data.ollama || {};
     setModelStatus(
       `available: ${ollama.available} | running: ${ollama.running} | models: ${(ollama.models || []).join(", ")}`
@@ -224,8 +241,10 @@ export default function App() {
   const sendChat = async () => {
     const text = chatInput.trim();
     if (!text) return;
+
     setChatLog((prev) => [{ role: "user", text }, ...prev]);
     setChatInput("");
+
     const res = await api.post("/jarvos/query", { text, source: "user" });
     if (res.ok) {
       setChatLog((prev) => [
@@ -246,20 +265,19 @@ export default function App() {
   const approvePlan = async (plan) => {
     const consentId = plan?.linked?.consent_id || "";
     let finalConsent = consentId;
+
     if (!finalConsent) {
       const defaults = airlockConsentDefaults(plan);
       const consentRes = await api.post("/consents", defaults);
-      if (consentRes.ok) {
-        finalConsent = consentRes.data.consent_id;
-      }
+      if (consentRes.ok) finalConsent = consentRes.data.consent_id;
     }
+
     const res = await api.post(`/airlock/plan/${plan.plan_id}/approve`, {
       approval_token: "",
       consent_id: finalConsent,
     });
-    if (!res.ok) {
-      setSettingsHint(res.data.error || "Approve failed");
-    }
+
+    if (!res.ok) setSettingsHint(res.data.error || "Approve failed");
     refreshAirlock();
     refreshConsents();
   };
@@ -268,9 +286,8 @@ export default function App() {
     const res = await api.post(`/airlock/plan/${plan.plan_id}/execute`, {
       actor_role: "user",
     });
-    if (!res.ok) {
-      setSettingsHint(res.data.error || "Execute failed");
-    }
+
+    if (!res.ok) setSettingsHint(res.data.error || "Execute failed");
     refreshAirlock();
   };
 
@@ -280,11 +297,14 @@ export default function App() {
   };
 
   const copyModelCommand = async () => {
-    const command = modelPullName ? `ollama pull ${modelPullName}` : "ollama serve";
+    const command = modelPullName
+      ? `ollama pull ${modelPullName}`
+      : "ollama serve";
+
     try {
       await navigator.clipboard.writeText(command);
       setModelHint(`Copied: ${command}`);
-    } catch (err) {
+    } catch {
       setModelHint(`Copy failed: ${command}`);
     }
   };
@@ -295,12 +315,10 @@ export default function App() {
       setSettingsHint("API URL invalida. Usa http(s)://host:puerto.");
       return;
     }
-    const next = {
-      apiUrl,
-      port,
-      insecureTls,
-    };
+
+    const next = { apiUrl, port, insecureTls };
     localStorage.setItem(SETTINGS_KEY, JSON.stringify(next));
+
     if (window.jarvosDesktop?.setApiUrl) {
       const res = await window.jarvosDesktop.setApiUrl(apiUrl);
       if (res?.ok === false) {
@@ -308,6 +326,7 @@ export default function App() {
         return;
       }
     }
+
     setSettingsHint("Settings saved.");
   };
 
@@ -341,44 +360,73 @@ export default function App() {
   }
 
   return (
-    <div className="page">
-      <header>
-        <h1>JarvOS Desktop UI</h1>
-        <p>Unified desktop workflow for Airlock, Consent, and Audit.</p>
-        <p className="hint">Fuente: {apiUrl || "no configurado"}</p>
-        <p className="hint">
-          Conexión:{" "}
-          <span
-            className={`connection-pill ${
-              connectionState === "connected"
-                ? "real"
+    <div className="app-shell status-page page">
+      <header className="topbar">
+        <div className="topbar-left">
+          <img
+            className="brand-mark"
+            src="/jarvos-logo.png"
+            alt="JarvOS"
+            draggable="false"
+          />
+          <div className="brand-stack">
+            <h1 className="brand-title">JarvOS Cockpit</h1>
+            <div className="brand-sub">Lab Runtime</div>
+          </div>
+        </div>
+
+        <div className="topbar-center">
+          <div className="topbar-line">
+            <span className="label">Modo:</span>
+            <span className="value">
+              Frankenstein • Solo lectura • Auditoría activa
+            </span>
+          </div>
+          <div className="topbar-line">
+            <span className="label">Fuente:</span>
+            <span className="value mono">{apiUrl || "no configurado"}</span>
+          </div>
+          {connectionError ? (
+            <div className="topbar-error">{connectionError}</div>
+          ) : (
+            <div className="topbar-hint">{settingsHint}</div>
+          )}
+        </div>
+
+        <div className="topbar-right">
+          <div className="pills">
+            <span
+              className={`pill ${
+                connectionState === "connected"
+                  ? "pill-ok"
+                  : connectionState === "demo"
+                    ? "pill-demo"
+                    : "pill-bad"
+              }`}
+            >
+              {connectionState === "connected"
+                ? "CONNECTED"
                 : connectionState === "demo"
-                  ? "demo"
-                  : "error"
-            }`}
-          >
-            {connectionState === "connected"
-              ? "CONNECTED"
-              : connectionState === "demo"
-                ? "DEMO"
-                : "ERROR"}
-          </span>
-        </p>
-        {connectionError ? (
-          <div className="status-error">{connectionError}</div>
-        ) : null}
-        <div className="status-actions">
-          <label className="hint force-demo-toggle">
-            <input
-              type="checkbox"
-              checked={forceDemo}
-              onChange={(event) => setForceDemo(event.target.checked)}
-            />
-            Force Demo
-          </label>
-          {connectionState === "error" ? (
+                  ? "DEMO"
+                  : "ERROR"}
+            </span>
+            <span className="pill pill-neutral">FRANKENSTEIN</span>
+            <span className="pill pill-neutral">DATA CORE</span>
+            <span className="pill pill-neutral">AGENTSMITH</span>
+          </div>
+
+          <div className="actions">
+            <label className="toggle">
+              <input
+                type="checkbox"
+                checked={forceDemo}
+                onChange={(e) => setForceDemo(e.target.checked)}
+              />
+              <span>Force Demo</span>
+            </label>
+
             <button
-              className="retry-button"
+              className="btn"
               onClick={() => {
                 if (!apiUrl) return;
                 setConnectionLoading(true);
@@ -398,12 +446,24 @@ export default function App() {
               }}
               disabled={connectionLoading}
             >
-              {connectionLoading ? "Reintentando..." : "Retry"}
+              {connectionLoading ? "Checking..." : "Retry"}
             </button>
-          ) : null}
+
+            <button
+              className="btn btn-ghost"
+              onClick={() => {
+                document
+                  .querySelector(".panel.settings-panel")
+                  ?.scrollIntoView({ behavior: "smooth", block: "start" });
+              }}
+            >
+              Settings
+            </button>
+          </div>
         </div>
       </header>
-      <main>
+
+      <main className="main-grid">
         <FrankensteinPanel api={api} apiUrl={apiUrl} />
         <ChatPanel
           chatLog={chatLog}
@@ -477,3 +537,4 @@ export default function App() {
     </div>
   );
 }
+

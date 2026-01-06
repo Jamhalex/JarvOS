@@ -1,11 +1,10 @@
 import React from "react";
-import { createRoot } from "react-dom/client";
+import ReactDOM from "react-dom/client";
 import App from "./App.jsx";
-import StatusPage from "./components/StatusPage.jsx";
-import "./styles.css";
 
-const root = document.getElementById("root");
-const path = typeof window !== "undefined" ? window.location.pathname : "/";
-const isStatusRoute = path === "/" || path === "/status";
+ReactDOM.createRoot(document.getElementById("root")).render(
+  <React.StrictMode>
+    <App />
+  </React.StrictMode>
+);
 
-createRoot(root).render(isStatusRoute ? <StatusPage /> : <App />);

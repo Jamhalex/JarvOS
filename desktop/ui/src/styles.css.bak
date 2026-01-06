@@ -1,0 +1,9 @@
+/* ===== JarvOS V1 Theme ===== */
+:root {
+  --jarvos-bg: #0b0b2b;
+  --jarvos-primary: #5efcff;
+  --jarvos-secondary: #7b5cff;
+  --jarvos-accent: #ff4fd8;
+  --jarvos-success: #4dff88;
+  --jarvos-text: #eaeaff;
+}
