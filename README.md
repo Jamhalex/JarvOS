@@ -9,13 +9,24 @@ a user's health, attention, agency, and execution across devices. It is built
 as a governed action execution system: clients request actions, the kernel
 enforces policy and consent, and every decision is auditable.
 
+## Python setup
+
+Install the package in a virtual environment before running the CLI or API.
+
+```sh
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install -e ".[test]"
+python -m pytest
+```
+
 ## What Omnisystem Is
 Omnisystem is designed around one core idea: sensitive actions should require
 confirmation from a separate, trusted channel before execution. This creates
 an enforceable, multi-device security boundary.
 
 If you are looking for the concrete MVP scope and demo flow, see:
-- `omnisystem/docs/MVP.md`
+- [docs/product/MVP.md](docs/product/MVP.md)
 
 ## Core Principles
 - One brain, many terminals
@@ -43,19 +54,19 @@ EventBus -> ActionGate -> PolicyEngine
 ```
 
 ## Core Components
-- `omnisystem/packages/core/kernel/bus.py` (`EventBus`): in-process pub/sub for all events.
-- `omnisystem/packages/core/kernel/gate.py` (`ActionGate`): central decision point; enforces sanctuary
+- `src/jarvos/application/event_bus.py` (`EventBus`): in-process pub/sub for all events.
+- `src/jarvos/governance/kernel/gate.py` (`ActionGate`): central decision point; enforces sanctuary
   mode, channel permissions, privilege escalation, and policy. Always audits.
-- `omnisystem/packages/core/kernel/policy.py` (`PolicyEngine`): validates action declarations and returns
+- `src/jarvos/governance/kernel/policy.py` (`PolicyEngine`): validates action declarations and returns
   allow/deny decisions.
-- `omnisystem/packages/core/kernel/confirm.py` (`ConfirmationManager`): manages confirmation tokens, TTL,
+- `src/jarvos/governance/kernel/confirm.py` (`ConfirmationManager`): manages confirmation tokens, TTL,
   level-3 consent records, and enforced delay between consent and confirmation.
-- `omnisystem/packages/core/kernel/consent.py` (`ConsentRegistry`): stores data consent receipts and
+- `src/jarvos/governance/kernel/consent.py` (`ConsentRegistry`): stores data consent receipts and
   supports revocation.
-- `omnisystem/packages/core/kernel/schema.py`: validates action payloads for required fields.
-- `omnisystem/packages/core/interfaces/api/server.py`: HTTP server that exposes the bus (`POST /event`)
+- `src/jarvos/domain/actions/schema.py`: validates action payloads for required fields.
+- `src/jarvos/interfaces/api/event_server.py`: HTTP server that exposes the bus (`POST /event`)
   and state/audit endpoints (`GET /state`, `GET /audit`, `GET /events`).
-- `omnisystem/packages/core/clients/jarvos.py`: CLI client for requesting actions and confirmations.
+- `src/jarvos/interfaces/cli/event_client.py`: CLI client for requesting actions and confirmations.
 
 ## Privilege Levels
 Privilege levels describe required friction before execution:
@@ -66,7 +77,7 @@ Privilege levels describe required friction before execution:
 
 ## Channels and Separation of Duties
 Channels define who can request actions and who can confirm or consent.
-Channel permissions live in `omnisystem/packages/core/kernel/channels.py` and include:
+Channel permissions live in `src/jarvos/governance/kernel/channels.py` and include:
 - `can_request`: required for privilege >= 2 requests.
 - `can_confirm`: required to confirm or consent.
 
@@ -91,7 +102,7 @@ tokens are pruned automatically.
 ## Quick Start
 Start the API server:
 ```
-python3 omnisystem/packages/core/interfaces/api/server.py
+python3 -m jarvos.interfaces.api.event_server
 ```
 
 ## Branches & Releases
@@ -103,17 +114,17 @@ MVP freeze and lab branches are managed by convention:
 
 Grant data consent (for actions that declare data_sources):
 ```
-./omnisystem/packages/core/clients/jarvos.py consent grant --data-source calendar --action-name FOCUS_START --purpose "start focus" --scope focus --retention-seconds 3600 --from watch
+python3 -m jarvos.interfaces.cli.event_client consent grant --data-source calendar --action-name FOCUS_START --purpose "start focus" --scope focus --retention-seconds 3600 --from watch
 ```
 
 Request a level 2 action (confirmation required):
 ```
-./omnisystem/packages/core/clients/jarvos.py focus start --level 2 --from headset --purpose "start focus" --scope focus --retention-seconds 3600
+python3 -m jarvos.interfaces.cli.event_client focus start --level 2 --from headset --purpose "start focus" --scope focus --retention-seconds 3600
 ```
 
 Confirm it from a separate channel:
 ```
-./omnisystem/packages/core/clients/jarvos.py confirm <TOKEN> --from watch --reason "ok"
+python3 -m jarvos.interfaces.cli.event_client confirm <TOKEN> --from watch --reason "ok"
 ```
 
 ## HTTP API
@@ -141,34 +152,33 @@ curl -sS http://127.0.0.1:7777/state
 ## Operational Flows
 The complete step-by-step flows (levels 1, 2, and 3) are documented with CLI
 and HTTP examples in:
-- `omnisystem/docs/FLOWS.md`
+- [docs/operations/FLOWS.md](docs/operations/FLOWS.md)
 
 ## Testing
 Quick smoke tests are in:
-- `omnisystem/docs/TESTING.md`
+- [docs/operations/TESTING.md](docs/operations/TESTING.md)
 
 Unit and integration tests:
 ```
-python3 -m unittest discover -s omnisystem/packages/core/tests
+python3 -m pytest tests
 ```
 
 ## Project Layout
-- `omnisystem/packages/core/`: core kernel logic (bus, gate, policy, confirmation, channels,
-  audit, state)
-- `omnisystem/packages/core/interfaces/`: host-facing interfaces (HTTP API server)
-- `omnisystem/packages/core/clients/`: local clients (CLI)
-- `logs/`: user-owned logs and confirmation store
-- `omnisystem/packages/core/tests/`: unit and integration tests
-- `omnisystem/docs/`: architecture, flows, MVP, and testing
-- `omnisystem/packages/core/protocols/`: event and protocol notes
-- `omnisystem/packages/agent_smith/`: Agent Smith (agent collector/representative)
-- `omnisystem/packages/data_core/`: Data Core (vault/registry)
-- `omnisystem/packages/jarvos/`: JarvOS interface placeholder (inactive)
-- `omnisystem/packages/ui/`: UI surfaces (MVP included)
-- `VERSION`: project version marker
+- `src/jarvos/domain/` holds pure action and consent models.
+- `src/jarvos/application/` orchestrates runtime use cases.
+- `src/jarvos/governance/` owns policy and lifecycle decisions.
+- `src/jarvos/infrastructure/` contains storage, ingestion and connectors.
+- `src/jarvos/interfaces/` provides Python API and CLI entry points.
+- `apps/` contains the desktop hosts and browser extension.
+- `tests/` contains the unit and integration suites and their fixtures.
+- `examples/` holds the legacy Flask UI and SQLite Data Core prototype.
+- `docs/` holds architecture, policy, product and operations documentation.
 
 ## Documentation Index
-- `omnisystem/docs/MVP.md` — MVP scope and demonstration flow
-- `omnisystem/docs/ARCHITECTURE.md` — system overview and core components
-- `omnisystem/docs/FLOWS.md` — step-by-step operational flows and examples
-- `omnisystem/docs/TESTING.md` — quick testing checklist and troubleshooting
+- [Directory map and cleanup plan](docs/DIRECTORY_MAP.md)
+- [Target architecture](docs/architecture/target_architecture.md)
+- [Repository migration and complete directory tree](docs/architecture/REPOSITORY_MIGRATION.md)
+- [docs/product/MVP.md](docs/product/MVP.md) — MVP scope and demonstration flow
+- [docs/architecture/current_system.md](docs/architecture/current_system.md) — system overview and core components
+- [docs/operations/FLOWS.md](docs/operations/FLOWS.md) — step-by-step operational flows and examples
+- [docs/operations/TESTING.md](docs/operations/TESTING.md) — quick testing checklist and troubleshooting

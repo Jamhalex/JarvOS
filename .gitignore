@@ -14,3 +14,10 @@ omnisystem/.runtime/
 
 # Runtime logs
 logs/audit.log
+
+# Python build metadata and local frontend builds
+*.egg-info/
+build/
+dist/
+node_modules/
+apps/desktop/tauri2/src-tauri/target/

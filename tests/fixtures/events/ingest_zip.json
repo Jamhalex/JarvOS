@@ -1,0 +1,14 @@
+{
+  "event_id": "evt_0001",
+  "event_type": "INGEST_ZIP",
+  "timestamp": "2025-12-19T12:00:00Z",
+  "source": "cli",
+  "purpose": "import local archive",
+  "scope": "personal",
+  "retention": "30d",
+  "confidence": 0.78,
+  "payload": {
+    "path": "tests/fixtures/zips/sample.zip",
+    "notes": "initial ingest"
+  }
+}

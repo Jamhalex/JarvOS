@@ -1,9 +1,0 @@
-README.md
-pyproject.toml
-setup.cfg
-jarvos_omnisystem.egg-info/PKG-INFO
-jarvos_omnisystem.egg-info/SOURCES.txt
-jarvos_omnisystem.egg-info/dependency_links.txt
-jarvos_omnisystem.egg-info/top_level.txt
-omnisystem/__init__.py
-omnisystem/__main__.py

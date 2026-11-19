@@ -1,0 +1,14 @@
+{
+  "event_id": "evt_folder_2",
+  "event_type": "INGEST_FOLDER",
+  "timestamp": "2025-12-19T13:01:00Z",
+  "source": "cli",
+  "purpose": "inventory folder",
+  "scope": "general",
+  "retention": "30d",
+  "confidence": 0.3,
+  "payload": {
+    "path": "tests/fixtures/folders/basic",
+    "mode": "inventory"
+  }
+}
