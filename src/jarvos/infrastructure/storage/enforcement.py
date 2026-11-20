@@ -10,13 +10,15 @@ from secrets import token_bytes, token_urlsafe
 import sqlite3
 import stat
 import time
+from threading import Lock
 from uuid import uuid4
 
 from jarvos.governance.enforcement import (
     LIFECYCLE_AUDIT_REASONS, LIFECYCLE_COMMANDS, LIFECYCLE_POLICY_REVISION,
     ONBOARDING, REVOKED, STATES, require_rule,
 )
-from jarvos.temporal.contract import TemporalSource, TransactionTemporalContext
+from jarvos.temporal.contract import (ClockStatus, TemporalSource, TimeClassification,
+                                      TimeUncertainty, TransactionTemporalContext, assess)
 
 
 _SCHEMA = """
@@ -82,13 +84,19 @@ def _binding(key, operation, phase, resource, purpose, scopes):
 
 class LocalEnforcementStore:
     def __init__(self, directory, *, clock=time.time, verify_presence=None, enrolled_only=False,
-                 require_initialized=False, temporal_source: TemporalSource | None = None):
+                 require_initialized=False, temporal_source: TemporalSource | None = None,
+                 temporal_validation=False):
         self.directory = Path(directory)
         self.clock = clock
         self.verify_presence = verify_presence
         self.enrolled_only = enrolled_only
         self.require_initialized = require_initialized
         self.temporal_source = temporal_source
+        if temporal_validation and temporal_source is None:
+            raise ValueError("Temporal validation requires an explicit source")
+        self.temporal_validation = temporal_validation
+        self._temporal_lock = Lock()
+        self._previous_temporal_reading = None
 
     @contextmanager
     def transaction(self, *, foreign_keys=False):
@@ -129,7 +137,9 @@ class LocalEnforcementStore:
                 with db:
                     yield db
             else:
-                with TransactionTemporalContext(self.temporal_source):
+                with TransactionTemporalContext(self.temporal_source) as temporal:
+                    if self.temporal_validation:
+                        self._validate_fixture_time(temporal.reading)
                     with db:
                         yield db
         finally:
@@ -144,6 +154,26 @@ class LocalEnforcementStore:
             db.execute("INSERT INTO installation_key VALUES (1, ?)", (key,))
             return key
         return row["value"]
+
+    def _validate_fixture_time(self, reading):
+        if (reading.wall_status is not ClockStatus.AVAILABLE
+                or reading.monotonic_status is not ClockStatus.AVAILABLE
+                or reading.boot_status is not ClockStatus.AVAILABLE
+                or reading.uncertainty is not TimeUncertainty.NONE_CLAIMED):
+            raise PermissionError("TEMPORAL_EVIDENCE_UNAVAILABLE")
+        with self._temporal_lock:
+            assessment = assess(self._previous_temporal_reading, reading)
+            if assessment.classification not in {TimeClassification.INITIAL, TimeClassification.CONSISTENT}:
+                raise PermissionError("TEMPORAL_EVIDENCE_UNCERTAIN")
+            self._previous_temporal_reading = reading
+
+    def _authorization_now(self):
+        if not self.temporal_validation:
+            return self.clock()
+        from jarvos.temporal.contract import current_transaction_time
+
+        reading = current_transaction_time().reading
+        return reading.observed_at_utc.timestamp()
 
     def _append(self, db, actor, kind, reference):
         return self._append_actor(db, _digest(actor), kind, reference)
@@ -160,7 +190,7 @@ class LocalEnforcementStore:
             raise PermissionError("ACTOR_UNVERIFIED")
         token = token_urlsafe(32)
         with self.transaction() as db:
-            now = self.clock()
+            now = self._authorization_now()
             db.execute("INSERT INTO sessions VALUES (?, ?, ?, ?, ?, ?, 0)",
                        (_digest(token), principal, role, channel, now, now + 300))
             self._append(db, principal, "session.issue", "")
@@ -179,7 +209,7 @@ class LocalEnforcementStore:
                 self._append(db, principal, "owner.enroll", "")
             elif row is None or row["principal"] != principal:
                 raise PermissionError("Owner is not enrolled")
-            now = self.clock()
+            now = self._authorization_now()
             db.execute("INSERT INTO sessions VALUES (?, ?, 'owner', 'native', ?, ?, 0)",
                        (_digest(token), principal, now, now + 300))
             db.execute("INSERT INTO owner_session_provenance VALUES (?)", (_digest(token),))
@@ -196,7 +226,7 @@ class LocalEnforcementStore:
         if not isinstance(token, str) or not token:
             raise PermissionError("ACTOR_UNVERIFIED")
         actor = db.execute("SELECT * FROM sessions WHERE verifier = ?", (_digest(token),)).fetchone()
-        now = self.clock()
+        now = self._authorization_now()
         if self.enrolled_only and actor is not None:
             owner = db.execute("SELECT principal FROM installation_owner WHERE id = 1").fetchone()
             trusted = db.execute("SELECT 1 FROM owner_session_provenance WHERE verifier = ?",
@@ -357,7 +387,7 @@ class LocalEnforcementStore:
         require_rule("consent", "grant", state, actor["role"])
         if state not in {"MINIMAL_CORE_ACTIVE", "OPERATIONAL"} and phase != "transition":
             raise PermissionError("Setup grants are transition-bound")
-        now = self.clock()
+        now = self._authorization_now()
         if not now < expires < float("inf"):
             raise PermissionError("Consent requires finite expiry")
         reference = "local:" + uuid4().hex
@@ -374,7 +404,7 @@ class LocalEnforcementStore:
             raise PermissionError("EVIDENCE_SCOPE_MISMATCH")
         if row["revoked"]:
             raise PermissionError("CONSENT_REVOKED")
-        if not row["issued"] <= self.clock() < row["expires"]:
+        if not row["issued"] <= self._authorization_now() < row["expires"]:
             raise PermissionError("CONSENT_EXPIRED")
         if row["session"] is not None and row["session"] != actor["verifier"]:
             raise PermissionError("ACTOR_UNVERIFIED")
