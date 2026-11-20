@@ -514,7 +514,7 @@ class LocalEnforcementStore:
 
     def _issue_challenge(self, db, actor, reference, binding, level, revision):
         challenge = token_urlsafe(32)
-        now = self.clock()
+        now = self._authorization_now()
         db.execute("INSERT INTO challenges VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, 0)", (
             _digest(challenge), actor["verifier"], binding, reference, actor["channel"], level, now, now + 300,
         ))
@@ -529,7 +529,7 @@ class LocalEnforcementStore:
             raise PermissionError("ACTOR_UNVERIFIED")
         if row["consumed"]:
             raise PermissionError("CONFIRMATION_CONSUMED")
-        if not row["issued"] <= self.clock() < row["expires"]:
+        if not row["issued"] <= self._authorization_now() < row["expires"]:
             raise PermissionError("CONFIRMATION_EXPIRED")
         return row
 
@@ -543,7 +543,7 @@ class LocalEnforcementStore:
                 raise PermissionError("Unexpected declaration")
             self._receipt(db, actor, row["receipt"], row["binding"])
             if row["declared"] is None:
-                db.execute("UPDATE challenges SET declared = ? WHERE verifier = ?", (self.clock(), row["verifier"]))
+                db.execute("UPDATE challenges SET declared = ? WHERE verifier = ?", (self._authorization_now(), row["verifier"]))
                 self._append(db, actor["principal"], "confirmation.declare", "")
 
     def reserve(self, token, challenge, state, revision, *, operation, resource, purpose, scopes, check_policy):
@@ -565,14 +565,14 @@ class LocalEnforcementStore:
             if row["binding"] != binding:
                 raise PermissionError("EVIDENCE_SCOPE_MISMATCH")
             self._receipt(db, actor, row["receipt"], binding)
-            if row["level"] == 3 and (row["declared"] is None or self.clock() < row["declared"] + 5):
+            if row["level"] == 3 and (row["declared"] is None or self._authorization_now() < row["declared"] + 5):
                 raise PermissionError("CONFIRMATION_TOO_EARLY")
             if check_policy() is not True:
                 raise PermissionError("POLICY_DENIED")
             claim = uuid4().hex
             db.execute("UPDATE challenges SET consumed = 1 WHERE verifier = ?", (row["verifier"],))
             db.execute("INSERT INTO claims VALUES (?, ?, ?, ?, ?, ?, 'reserved')", (
-                claim, actor["verifier"], binding, row["receipt"], revision, self.clock() + 10,
+                claim, actor["verifier"], binding, row["receipt"], revision, self._authorization_now() + 10,
             ))
             if operation == "settings":
                 db.execute("INSERT INTO settings_claims VALUES (?)", (claim,))
@@ -586,7 +586,8 @@ class LocalEnforcementStore:
             require_rule(operation, "execute", state, actor["role"])
             row = db.execute("SELECT * FROM claims WHERE id = ?", (claim,)).fetchone()
             if (row is None or row["session"] != actor["verifier"] or row["binding"] != binding
-                    or row["status"] != "reserved" or row["revision"] != revision or self.clock() >= row["expires"]):
+                    or row["status"] != "reserved" or row["revision"] != revision
+                    or self._authorization_now() >= row["expires"]):
                 raise PermissionError("STALE_REVISION")
             self._receipt(db, actor, row["receipt"], binding)
             if check_policy() is not True:
