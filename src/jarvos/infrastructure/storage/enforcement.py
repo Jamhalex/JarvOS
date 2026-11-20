@@ -181,7 +181,7 @@ class LocalEnforcementStore:
     def _append_actor(self, db, actor, kind, reference):
         audit_id = uuid4().hex
         db.execute("INSERT INTO journal VALUES (?, ?, ?, ?, ?)",
-                   (audit_id, actor, kind, reference, self.clock()))
+                   (audit_id, actor, kind, reference, self._authorization_now()))
         return audit_id
 
     def issue_session(self, principal, role, channel):
