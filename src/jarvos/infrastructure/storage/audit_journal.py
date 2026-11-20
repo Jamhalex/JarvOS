@@ -6,14 +6,11 @@ import uuid
 from datetime import datetime
 from typing import Any, Dict, Optional
 
-from jarvos.paths import repository_path
+from jarvos.paths import check_runtime_path, runtime_directory
 
 
 def _runtime_dir() -> str:
-    return os.environ.get(
-        "OMNISYSTEM_RUNTIME_DIR",
-        repository_path('.runtime'),
-    )
+    return runtime_directory('.runtime')
 
 
 def log_audit(
@@ -42,7 +39,7 @@ def log_audit(
         entry["metadata"] = metadata
     runtime_dir = _runtime_dir()
     os.makedirs(runtime_dir, exist_ok=True)
-    path = os.path.join(runtime_dir, "audit.jsonl")
+    path = str(check_runtime_path(os.path.join(runtime_dir, "audit.jsonl")))
     with open(path, "a", encoding="utf-8") as f:
         f.write(json.dumps(entry, ensure_ascii=True) + "\n")
     return entry_id

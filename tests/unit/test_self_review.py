@@ -5,9 +5,9 @@ import tempfile
 import unittest
 
 from jarvos.infrastructure.connectors import filesystem as filesystem_actions
-from jarvos.application.filesystem_registration import register_filesystem_actions
+from tests.helpers.legacy.filesystem_registration import register_filesystem_actions
 from jarvos.application.heartbeat import HeartbeatRequest
-from jarvos.application.llm_router import run_llm_router
+from tests.helpers.legacy.llm_router import run_llm_router
 from jarvos.application.registry import ActionRegistry, build_help_action
 
 

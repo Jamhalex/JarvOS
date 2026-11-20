@@ -1,4 +1,4 @@
-from jarvos.paths import repository_path
+from jarvos.paths import check_runtime_path, runtime_directory
 
 import json
 import os
@@ -8,15 +8,12 @@ from typing import Any, Dict, List
 
 
 def _runtime_dir() -> str:
-    return os.environ.get(
-        "OMNISYSTEM_RUNTIME_DIR",
-        repository_path('omnisystem/.runtime'),
-    )
+    return runtime_directory('omnisystem/.runtime')
 
 
 def _cases_path() -> str:
     runtime_dir = _runtime_dir()
-    return os.path.join(runtime_dir, "dsar", "cases.jsonl")
+    return str(check_runtime_path(os.path.join(runtime_dir, "dsar", "cases.jsonl")))
 
 
 def _load_cases() -> List[Dict[str, Any]]:

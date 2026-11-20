@@ -7,7 +7,7 @@ import urllib.error
 import urllib.request
 from http.server import ThreadingHTTPServer
 
-from jarvos.interfaces.api.dashboard import DashboardHandler
+from tests.helpers.legacy_dashboard import CompatibilityDashboardHandler as DashboardHandler
 from tests.helpers.runtime import init_runtime_security
 
 

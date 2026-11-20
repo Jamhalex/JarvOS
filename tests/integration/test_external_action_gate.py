@@ -2,8 +2,8 @@ import os
 import tempfile
 import unittest
 
-from jarvos.governance.consent_audit import create_consent
-from jarvos.application.action_authorization import evaluate_airlock_action
+from tests.helpers.legacy.consent_audit import create_consent
+from tests.helpers.legacy.action_authorization import evaluate_airlock_action
 from jarvos.infrastructure.storage.reputation import upsert_site
 from tests.helpers.runtime import init_runtime_security
 

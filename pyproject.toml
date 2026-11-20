@@ -4,13 +4,15 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "jarvos-omnisystem"
-version = "0.0.0"
-requires-python = ">=3.8"
+version = "0.1.1+mvp"
+requires-python = ">=3.12,<3.13"
+dependencies = ["cryptography>=50.0.2"]
 
 [project.optional-dependencies]
-test = ["pytest", "cryptography"]
+test = ["pytest"]
 
 [project.scripts]
+jarvos-owner = "jarvos.interfaces.cli.owner:main"
 jarvos = "jarvos.interfaces.cli.heartbeat:main"
 jarvos-query = "jarvos.interfaces.cli.query:main"
 jarvos-event = "jarvos.interfaces.cli.event_client:main"
@@ -28,7 +30,7 @@ include = ["jarvos*", "omnisystem*"]
 "jarvos.application.agent_smith" = ["flows/*.json"]
 
 [tool.setuptools.data-files]
-"share/jarvos" = ["VERSION"]
+"share/jarvos" = ["VERSION", "distribution/candidate.json"]
 "share/jarvos/policy_packs" = ["config/policy_packs/*.json"]
 
 [tool.pytest.ini_options]

@@ -1,5 +1,7 @@
 # JarvOS Desktop - Electron MVP
 
+> Historical desktop prototype, outside the v0.1.0 release profile. See the [release boundary](../../../docs/architecture/RELEASE_BOUNDARY.md).
+
 This is the fastest ship option. Electron launches the local JarvOS API server
 and renders the shared desktop UI (`apps/desktop/ui`) that talks only to the HTTP API.
 

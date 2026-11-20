@@ -7,10 +7,10 @@ import tempfile
 import unittest
 from contextlib import redirect_stdout
 
-from jarvos.interfaces.cli import heartbeat as heartbeat_cli
-from jarvos.application.filesystem_registration import register_filesystem_actions
+from tests.helpers import legacy_heartbeat as heartbeat_cli
+from tests.helpers.legacy.filesystem_registration import register_filesystem_actions
 from jarvos.application.heartbeat import HeartbeatRequest
-from jarvos.application.llm_router import run_llm_router
+from tests.helpers.legacy.llm_router import run_llm_router
 from jarvos.application.registry import ActionRegistry, build_help_action
 
 
@@ -52,7 +52,7 @@ class LlmRouterTest(unittest.TestCase):
     def _run_cli(self, argv):
         buffer = io.StringIO()
         with redirect_stdout(buffer):
-            exit_code = heartbeat_cli.main(argv)
+            exit_code = heartbeat_cli._compatibility_main(argv)
         return exit_code, buffer.getvalue()
 
     def test_llm_plan_file_executes_read_only_steps(self):

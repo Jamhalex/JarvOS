@@ -1,6 +1,6 @@
 [package]
 name = "jarvos_tauri2"
-version = "0.1.0"
+version = "0.1.1-mvp"
 description = "JarvOS Tauri 2 MVP"
 edition = "2021"
 

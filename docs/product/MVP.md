@@ -1,5 +1,7 @@
 # Omnisystem MVP
 
+> Historical Open House demonstration. Its multi-device event commands and browser integration are outside the current supported runtime. See the [v0.1.0 proposal](MVP_V0.1.0.md) and [operation inventory](../architecture/OPERATION_INVENTORY.md).
+
 ## What Omnisystem Is (MVP Scope)
 Omnisystem is a governed action execution system that enforces who can request
 an action, who must approve it, and when it is allowed to execute.

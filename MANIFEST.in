@@ -1,0 +1,6 @@
+include VERSION
+include distribution/candidate.json
+include apps/desktop/tauri2/package.json
+include apps/desktop/tauri2/src-tauri/tauri.conf.json
+include apps/desktop/tauri2/src-tauri/Cargo.toml
+include apps/desktop/ui/package.json

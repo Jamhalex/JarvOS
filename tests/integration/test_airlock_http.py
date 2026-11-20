@@ -55,6 +55,7 @@ class AirlockHttpIntegrationTest(unittest.TestCase):
         server_thread.start()
 
         env = os.environ.copy()
+        env["PYTHONPATH"] = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
         env["OMNISYSTEM_RUNTIME_DIR"] = runtime_dir
         env["OMNISYSTEM_PORT"] = "7812"
         init_runtime_security(runtime_dir, with_tls=True)
@@ -66,7 +67,7 @@ class AirlockHttpIntegrationTest(unittest.TestCase):
             os.environ["OMNISYSTEM_RUNTIME_DIR"] = runtime_dir
             upsert_site("127.0.0.1", {"trust_tier": "HIGH"})
             api_server = __import__("subprocess").Popen(
-                ["python3", "-m", "jarvos.interfaces.api.dashboard"],
+                ["python3", "-m", "tests.helpers.airlock_dashboard"],
                 env=env,
                 stdout=__import__("subprocess").DEVNULL,
                 stderr=__import__("subprocess").DEVNULL,
@@ -112,7 +113,7 @@ class AirlockHttpIntegrationTest(unittest.TestCase):
             )
             plan_id = created.get("plan", {}).get("plan_id")
 
-            from jarvos.governance.consent_audit import create_consent
+            from tests.helpers.legacy.consent_audit import create_consent
 
             os.environ["OMNISYSTEM_RUNTIME_DIR"] = runtime_dir
             consent_id = create_consent("http send", "external.send.http", "1d", "cli")

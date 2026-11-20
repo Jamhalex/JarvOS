@@ -1,5 +1,7 @@
 # JarvOS Wake Protocol
 
+> Historical wake design. The [operation inventory](../architecture/OPERATION_INVENTORY.md) lists the current supported native lifecycle controls.
+
 ## Phases
 - Phase 0: Read-only insights (no actions)
 - Phase 1: Minimal low-stakes actions (export only)

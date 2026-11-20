@@ -2,10 +2,13 @@ import copy
 import re
 import uuid
 from dataclasses import dataclass
+from functools import wraps
 from datetime import datetime, timezone
 from typing import Callable, Dict, List, Optional, Tuple
 
 from jarvos.governance.kernel.policy_gate import PolicyGate
+from jarvos.governance.ports import LifecycleStore
+from jarvos.governance.service import AuthorizationRequest, GovernanceService, Operation
 
 
 class TransitionError(RuntimeError):
@@ -405,6 +408,17 @@ def _is_state_valid(snapshot: dict) -> Tuple[bool, str]:
     return True, ""
 
 
+def _serialized(method):
+    @wraps(method)
+    def run(self, *args, **kwargs):
+        if self.ports.store is None:
+            return method(self, *args, **kwargs)
+        with self.ports.store.transaction():
+            self.snapshot = _ensure_snapshot_fields(self.ports.store.read())
+            return method(self, *args, **kwargs)
+    return run
+
+
 @dataclass(frozen=True)
 class StateMachinePorts:
     load_snapshot: Callable[[], dict]
@@ -412,6 +426,8 @@ class StateMachinePorts:
     record_transition: Callable[[dict], None]
     read_audit_tail: Callable[[int], List[dict]]
     audit_rejection: Callable[..., str]
+    store: Optional[LifecycleStore] = None
+    authorize_event: Optional[Callable[[dict, dict], dict]] = None
 
 
 class StateMachine:
@@ -423,11 +439,15 @@ class StateMachine:
         self.ports = ports
         self.source = source
         self.snapshot = _ensure_snapshot_fields(self.ports.load_snapshot())
+        self.governance = GovernanceService()
         self.policy_gate = PolicyGate(STATE_DEFINITIONS)
 
+    @_serialized
     def apply_event(self, event: dict) -> dict:
         if not isinstance(event, dict):
             raise TransitionError("event must be a dict")
+        if self.ports.authorize_event is not None:
+            event = self.ports.authorize_event(self.snapshot, event)
         event_type = event.get("event_type")
         if not event_type:
             raise TransitionError("event_type required")
@@ -442,7 +462,8 @@ class StateMachine:
             else:
                 raise TransitionError("event_id required for external events")
         event_id = str(event_id)
-        self.snapshot = _ensure_snapshot_fields(self.ports.load_snapshot())
+        if self.ports.store is None:
+            self.snapshot = _ensure_snapshot_fields(self.ports.load_snapshot())
         dedup = self.snapshot["event_dedup_index"]
         entry = dedup.get(event_id)
         if entry:
@@ -451,7 +472,10 @@ class StateMachine:
             status = entry.get("status")
             if status == "processed":
                 cached = entry.get("result_snapshot")
-                return _deepcopy(cached if cached else self.snapshot)
+                replay = _deepcopy(cached if cached else self.snapshot)
+                if cached:
+                    replay.setdefault("event_dedup_index", {})[event_id] = _deepcopy(entry)
+                return replay
             if status == "processing":
                 previous_state = entry.get("previous_state")
                 if previous_state and self.snapshot.get("current_state") != previous_state:
@@ -462,9 +486,14 @@ class StateMachine:
                     entry.setdefault("result_snapshot", _deepcopy(self.snapshot))
                     self.ports.persist_snapshot(self.snapshot)
                     return _deepcopy(self.snapshot)
+        if self.snapshot.get("current_state") == "REVOKED":
+            raise TransitionError("Terminal lifecycle state blocks transition")
         valid, reason = _is_state_valid(self.snapshot)
         if not valid:
             return self._fallback_error_safe(reason, event, event_id, entry)
+
+        if self.snapshot["current_state"] in {"REVOKED", "ERROR_SAFE"}:
+            raise TransitionError("Terminal lifecycle state blocks transition")
 
         transition = _lookup_transition(self.snapshot["current_state"], event_type)
         if transition is None:
@@ -525,6 +554,8 @@ class StateMachine:
             "record_timestamp": event_timestamp,
             "result_snapshot": _deepcopy(next_snapshot),
         }
+        if self.ports.authorize_event is not None and "_verified_binding" in event:
+            next_dedup[event_id]["verified_binding"] = event["_verified_binding"]
 
         record = self._build_event_record(
             event_id=event_id,
@@ -534,16 +565,42 @@ class StateMachine:
             reversible=transition.get("reversible", False),
             event_timestamp=event_timestamp,
         )
-        self.ports.persist_snapshot(next_snapshot)
-        self.snapshot = next_snapshot
-        self.ports.record_transition(record)
+        self._commit(next_snapshot, record)
         return _deepcopy(next_snapshot)
 
+    def _commit(self, snapshot, record, *, record_first=False):
+        if self.ports.store:
+            self.ports.store.commit(snapshot, record)
+        else:
+            if record_first:
+                self.ports.record_transition(record)
+            self.ports.persist_snapshot(snapshot)
+            if not record_first:
+                self.ports.record_transition(record)
+        self.snapshot = snapshot
+
+    def _read_snapshot(self):
+        load = self.ports.store.read if self.ports.store else self.ports.load_snapshot
+        try:
+            return _ensure_snapshot_fields(load())
+        except PermissionError:
+            raise
+        except (OSError, ValueError, TypeError, AttributeError) as exc:
+            raise PermissionError("Lifecycle snapshot unavailable") from exc
+
+    def _require_policy(self, snapshot, item, operation):
+        result = self.governance.authorize(AuthorizationRequest(
+            operation, phase="read" if operation == Operation.LIFECYCLE_READ else "execute",
+            inputs={"gate": self.policy_gate, "state": snapshot["current_state"], "item": item},
+        ))
+        if not result.allowed:
+            raise PermissionError(result.reason)
+
     def enforce_action(self, action: str) -> None:
-        self.policy_gate.enforce_action(self.snapshot["current_state"], action)
+        self._require_policy(self._read_snapshot(), action, Operation.LIFECYCLE_ACTION)
 
     def enforce_read(self, data_type: str) -> None:
-        self.policy_gate.enforce_read(self.snapshot["current_state"], data_type)
+        self._require_policy(self._read_snapshot(), data_type, Operation.LIFECYCLE_READ)
 
     def apply_proposed_event(self, event: dict, proposer: str = "agent_smith") -> dict:
         try:
@@ -569,9 +626,13 @@ class StateMachine:
             }
 
     def get_system_status(self) -> dict:
-        self.enforce_read("state_snapshot")
-        snapshot = _ensure_snapshot_fields(self.ports.load_snapshot())
+        snapshot = self._read_snapshot()
+        self._require_policy(snapshot, "state_snapshot", Operation.LIFECYCLE_READ)
         self.snapshot = snapshot
+        return self._status(snapshot)
+
+    @staticmethod
+    def _status(snapshot) -> dict:
         state = snapshot.get("current_state")
         return {
             "current_state": state,
@@ -581,9 +642,26 @@ class StateMachine:
             "pending_effects": _deepcopy(snapshot.get("pending_effects", [])),
         }
 
+    def get_status_projection(self) -> dict:
+        snapshot = self._read_snapshot()
+        self._require_policy(snapshot, "state_snapshot", Operation.LIFECYCLE_READ)
+        status = self._status(snapshot)
+        try:
+            self._require_policy(snapshot, "limits_policy", Operation.LIFECYCLE_READ)
+            limits = _deepcopy(snapshot.get("context", {}).get("limits", {}))
+        except PermissionError:
+            limits = None
+        definition = self.policy_gate.state_definitions[status["current_state"]]
+        return {
+            **status,
+            "limits": limits,
+            "allowed_actions": sorted(definition.get("allowed_actions") or []),
+            "denied_actions": sorted(definition.get("denied_actions") or []),
+        }
+
     def get_pending_effects(self) -> List[dict]:
-        self.enforce_read("state_snapshot")
-        snapshot = _ensure_snapshot_fields(self.ports.load_snapshot())
+        snapshot = self._read_snapshot()
+        self._require_policy(snapshot, "state_snapshot", Operation.LIFECYCLE_READ)
         self.snapshot = snapshot
         return _deepcopy(snapshot.get("pending_effects", []))
 
@@ -591,7 +669,12 @@ class StateMachine:
         self.enforce_read("audit_log")
         return self.ports.read_audit_tail(limit)
 
+    @_serialized
     def state_rollback(self, actor: dict, consent: dict, reason: str = "") -> dict:
+        if self.ports.authorize_event is not None:
+            raise PermissionError("Verified recovery or effect adapter unavailable")
+        if self.snapshot.get("current_state") in {"REVOKED", "ERROR_SAFE"}:
+            raise TransitionError("Lifecycle state blocks legacy effect or recovery command")
         _validate_actor(actor)
         _validate_consent(consent)
         if not self.snapshot.get("state_history"):
@@ -615,12 +698,15 @@ class StateMachine:
             },
             reversible=True,
         )
-        self.ports.record_transition(record)
-        self.ports.persist_snapshot(next_snapshot)
-        self.snapshot = next_snapshot
+        self._commit(next_snapshot, record, record_first=True)
         return _deepcopy(next_snapshot)
 
+    @_serialized
     def effect_compensation(self, effect_id: str, actor: dict, consent: dict, reason: str) -> dict:
+        if self.ports.authorize_event is not None:
+            raise PermissionError("Verified recovery or effect adapter unavailable")
+        if self.snapshot.get("current_state") in {"PAUSED", "REVOKED", "ERROR_SAFE"}:
+            raise TransitionError("Lifecycle state blocks legacy effect or recovery command")
         _validate_actor(actor)
         _validate_consent(consent)
         pending = list(self.snapshot.get("pending_effects", []))
@@ -652,12 +738,15 @@ class StateMachine:
             },
             reversible=True,
         )
-        self.ports.record_transition(record)
-        self.ports.persist_snapshot(next_snapshot)
-        self.snapshot = next_snapshot
+        self._commit(next_snapshot, record, record_first=True)
         return _deepcopy(next_snapshot)
 
+    @_serialized
     def commit_effect(self, effect_id: str, status: str, actor: dict, consent: dict) -> dict:
+        if self.ports.authorize_event is not None:
+            raise PermissionError("Verified recovery or effect adapter unavailable")
+        if self.snapshot.get("current_state") in {"PAUSED", "REVOKED", "ERROR_SAFE"}:
+            raise TransitionError("Lifecycle state blocks legacy effect or recovery command")
         _validate_actor(actor)
         _validate_consent(consent)
         if status not in {"pending", "success", "failed"}:
@@ -689,9 +778,7 @@ class StateMachine:
             },
             reversible=True,
         )
-        self.ports.record_transition(record)
-        self.ports.persist_snapshot(next_snapshot)
-        self.snapshot = next_snapshot
+        self._commit(next_snapshot, record, record_first=True)
         return _deepcopy(next_snapshot)
 
     def _fallback_error_safe(
@@ -739,9 +826,7 @@ class StateMachine:
             "record_timestamp": event_timestamp,
             "result_snapshot": _deepcopy(snapshot),
         }
-        self.ports.persist_snapshot(snapshot)
-        self.snapshot = snapshot
-        self.ports.record_transition(record)
+        self._commit(snapshot, record)
         return _deepcopy(snapshot)
 
     def _build_event_record(

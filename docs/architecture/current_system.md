@@ -1,5 +1,7 @@
 # Current System Architecture
 
+> Historical event-kernel overview. The [technical baseline](ARCHITECTURE_BASELINE.md) and [operation inventory](OPERATION_INVENTORY.md) describe the current composition and refusals.
+
 Omnisystem = JarvOS + Agent Smith + Data Core. Agent Smith is an agent (not just
 an extension), and Data Core is the vault/registry.
 

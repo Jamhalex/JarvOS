@@ -2,7 +2,7 @@ import os
 
 import pytest
 
-from jarvos.application.lifecycle import build_state_machine
+from tests.helpers.legacy_lifecycle import build_state_machine
 from jarvos.infrastructure.storage import lifecycle as lifecycle_store, records
 from jarvos.infrastructure.storage.access_guard import load_core_access_token
 from jarvos.governance.kernel import state_machine as sm

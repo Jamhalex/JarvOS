@@ -1,0 +1,49 @@
+# Architecture Pass 5F.2 · Key custody and rollback protection
+
+**Scope · Synthetic custody and witness protocol.** This pass adds an unwired, platform-independent key provider contract, a local wrapped-key test provider and rotation/recovery coordination. It neither enrolls a hardware device nor enables production ontology operations. [Governance design](ONTOLOGY_GOVERNANCE_DESIGN.md), [Persistence implementation](ONTOLOGY_PERSISTENCE_IMPLEMENTATION.md), [Canonical integration](ONTOLOGY_INTEGRATION_IMPLEMENTATION.md), [Enforcement specification](ENFORCEMENT_SPECIFICATION.md)
+
+## Interfaces and implementation
+
+| Contract | Implemented behavior |
+| --- | --- |
+| `KeyProvider` | Provisions initial material for an explicit new dataset, loads an exact dataset/generation pair, stages the successor, and recovers an exact generation subject to caller verification before publication. |
+| `KeyMaterial` | Carries the dataset ID, generation, encryption key and independent stable index key. Key bytes are excluded from the default representation. |
+| `RollbackWitness` | Retains initialize, inspect, prepare and finalize. Adds `abort_rotation` for verified key-only interruption. The witness must preserve identity, continuity and monotonicity outside the database restore set. |
+| Synthetic file provider | Wraps keys using the existing AES-GCM infrastructure and an injected 256-bit wrapping key. The wrapper authenticates its purpose, dataset and generation. Recovery capsules use a distinct purpose and injected recovery key. Files are owner-only, bounded and published without overwriting existing material. |
+| Canonical coordinator | Performs synthetic owner confirmation and lifecycle checks under the established order of lifecycle lock, canonical SQLite and witness. It verifies material and witness state before admitting recovery. The standalone ontology adapter refuses a witnessed database. |
+
+Explicit synthetic initialization selects a random dataset ID and independently random encryption and index keys. Managed rows authenticate their generation in addition to the original dataset, table and row binding. The authenticated metadata verifier binds the stable index key too. The database selects the exact generation. Missing material, the wrong wrapper or a different generation closes access. Existing synthetic stores with the original key provider keep their earlier format. This pass does not migrate them.
+
+## Rotation, privacy and recovery
+
+Rotation stages the next wrapped key outside SQLite. Within the canonical transaction it validates the active history and tombstone ledger, decrypts the old generation and re-encrypts protected payloads. It rebuilds authenticated manifests, updates the generation selector and appends canonical rotation audit. The staged generation becomes usable only when the database commit and witness agree. Keeping the stable index key preserves exact record references, dependency links, tombstone matches, scoped request keys and correlations. An existing suppression still withholds dependent historical assertions after rotation. A staged wrapper, old key or recovery capsule cannot select a generation on its own.
+
+Recovery requires an enrolled native synthetic owner, explicit confirmation, the exact current dataset and generation and an authenticated capsule. Before publishing a wrapper, the coordinator verifies the candidate against the database verifier and the current witness commitment or exact prepared candidate. Recovery can restore a lost wrapper for a committed candidate before ordinary reconciliation finalizes it. Repeating successful recovery accepts an identical existing wrapper. A conflicting wrapper, stale database or mismatched witness refuses. An interrupted publication that leaves a linked staging artifact remains closed pending verified owner-directory repair. The holder of an older key gets no assurance that an old database is current.
+
+Suppression remains logical. Old wrappers and encrypted copies may remain in custody. This pass performs no physical erasure or anonymization. A prior-generation key can still decrypt a matching ciphertext outside the application boundary if both were retained. Production custody and backup policy must account for that risk.
+
+## Verified witness reconciliation
+
+| State | Result |
+| --- | --- |
+| Matching durable rotation candidate and preparation | Finalize the exact candidate. Recovery does not rotate or append the original audit decision again. |
+| Key-only preparation and exact unchanged parent | A verified synthetic owner may reconcile to the reserved successor witness number with the unchanged parent root. The payload-key generation stays at the parent. The witness sequence never rewinds. |
+| Interrupted reconciliation after SQLite records the reserved number | The same owner-approved reconciliation may resume against the same witness preparation and unchanged root. Ordinary access remains closed until completion. |
+| Different root, stale active generation, nonrotation preparation or inaccessible witness | Refuse. The rotation-specific path cannot cancel a possible consent or privacy change. |
+
+The reconciliation check covers canonical database contents, lifecycle snapshot and policy revision through the existing commitment. A canonical withdrawal or system revocation can still commit independently when the ontology witness or key is unavailable. The old ontology commitment then fails verification. The prototype deliberately leaves unmatched preparations outside the narrow rotation case closed. Canonical rotation commits are audited. Recovered wrapper publication and the unchanged-parent abort do not yet have a separate canonical recovery disposition. Production needs those dispositions and verified continuity for independent authority changes.
+
+## Proposed hardware-backed profile
+
+- Use an approved local TPM 2.0 profile with a device-bound identity and rollback-resistant nonvolatile monotonic counter. Protect the authenticated commitment and preparation against restoration with the database. A counter alone cannot validate the selected root. The proposal requires a verified protocol for binding the device identity, allocation, counter, dataset, prior root, candidate root and resolution. Validate both counter and authenticated state on startup. TPM 2.0 defines a command for incrementing an NV counter. [TCG TPM 2.0 Library, Part 3](https://trustedcomputinggroup.org/wp-content/uploads/TPM-Rev-2.0-Part-3-Commands-01.38.pdf)
+- Separately protect the owner wrapping key and recovery authorization. Define explicit enrollment with owner presence, protected counter and record authorization, continuity through reboot, bounded NV use and outage handling. Test interruptions between each device state change and durable SQLite commit. Device reset, replacement, re-enrollment or loss must close release until an approved independent recovery proves the last frontier. Do not reset an existing witness as a recovery shortcut.
+- For native Linux, evaluate a named device, kernel and TPM software stack profile with the resource-managed TPM device where supported. A device node is evidence of an interface only. Qualification needs a verified hardware identity, owner access policy, NV behavior, reboot persistence and a restore test on the supported configuration. Test credentials and the wrapped-key directory provide no comparable protection. [Canonical TPM interface documentation](https://snapcraft.io/docs/reference/interfaces/tpm-interface/)
+- WSL 2 runs Linux in a managed VM and supports distribution export and import, including virtual disk images. A witness inside the exported distribution can be rolled back with the database. WSL 1 has a different architecture and also requires its own proof. Keep both unqualified by default. A future WSL profile would need a separately approved local Windows host boundary with authenticated device identity, nonrollbackable state independent of the guest restore set, and verified continuity across host and guest failures. Host TPM presence, a guest path, or wrapped local files alone are insufficient. [Microsoft WSL version comparison](https://learn.microsoft.com/en-us/windows/wsl/compare-versions), [Microsoft WSL export and import reference](https://learn.microsoft.com/en-us/windows/wsl/basic-commands)
+
+The witness used here is an independent in-memory double. Its history survives coordinator reconstruction inside tests and does not survive arbitrary process or machine loss. Neither it nor the file provider establishes hardware rollback resistance, trusted boot, a protected clock or protection from an attacker who controls the witness and its recovery materials.
+
+## Validation and activation requirements
+
+The unchanged baseline reproduced **280 passed, 0 failed, 0 skipped** using isolated Python 3.12 fixtures. The final suite passed **289 tests, with zero failures or skips**. Both runs reported 114 preexisting deprecation warnings. Nine new synthetic cases exercise key loss, wrong capsules and generation selectors, encrypted rotation with stable tombstones, interruption before and after rotation commit, interruption and retry during recovery, stale restoration, conflicting witness state, and canonical revocation during combined key and witness loss.
+
+Production remains gated on hardware qualification, durable audit and recovery ceremonies, a restart- and power-fault-tested witness protocol, canonical continuity for all writers, key retirement and backup inventory, per-context custody and recovery authorization, and privacy disposition enforcement. No actual hardware, production ontology configuration, owner data, external service or execution was used. Both root charters are unchanged. Nothing was committed or pushed. Stop for architectural review.

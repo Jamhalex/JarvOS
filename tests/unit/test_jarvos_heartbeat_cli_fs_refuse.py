@@ -6,14 +6,14 @@ import tempfile
 import unittest
 from contextlib import redirect_stdout
 
-from jarvos.interfaces.cli import heartbeat as heartbeat_cli
+from tests.helpers import legacy_heartbeat as heartbeat_cli
 
 
 class JarvosHeartbeatCliFilesystemRefuseTest(unittest.TestCase):
     def _run_cli(self, argv):
         buffer = io.StringIO()
         with redirect_stdout(buffer):
-            exit_code = heartbeat_cli.main(argv)
+            exit_code = heartbeat_cli._compatibility_main(argv)
         return exit_code, buffer.getvalue()
 
     def _assert_refused(self, text, action_type, reason):

@@ -3,10 +3,10 @@ import os
 import tempfile
 import unittest
 
-from jarvos.application.agent_smith.intake import handle_event
-from jarvos.governance.consent_audit import create_consent
+from tests.helpers.legacy.intake import handle_event
+from tests.helpers.legacy.consent_audit import create_consent
 from jarvos.infrastructure.storage.audit_access import list_audit_entries
-from jarvos.application.action_authorization import evaluate_airlock_action
+from tests.helpers.legacy.action_authorization import evaluate_airlock_action
 from jarvos.domain.consent.preferences import PreferenceProfile
 from jarvos.infrastructure.storage.preferences import save_preferences
 from jarvos.infrastructure.storage.reputation import upsert_site

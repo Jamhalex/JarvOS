@@ -7,7 +7,7 @@ import tempfile
 import unittest
 from contextlib import redirect_stdout
 
-from jarvos.interfaces.cli import heartbeat as heartbeat_cli
+from tests.helpers import legacy_heartbeat as heartbeat_cli
 from jarvos.infrastructure.connectors import filesystem as filesystem_actions
 
 
@@ -24,7 +24,7 @@ class ReviewCliOutputTest(unittest.TestCase):
             change_id = result["output_json"]["change_id"]
             buffer = io.StringIO()
             with redirect_stdout(buffer):
-                exit_code = heartbeat_cli.main(
+                exit_code = heartbeat_cli._compatibility_main(
                     ["--audit-path", os.path.join(tmpdir, "audit.log"), "run", f"review {change_id}"]
                 )
             output = buffer.getvalue()

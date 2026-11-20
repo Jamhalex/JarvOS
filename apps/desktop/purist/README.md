@@ -1,5 +1,7 @@
 # JarvOS Desktop - Purist (daemon + thin client)
 
+> Historical desktop prototype, outside the v0.1.0 release profile. See the [release boundary](../../../docs/architecture/RELEASE_BOUNDARY.md).
+
 This option runs the API server as a user systemd service and uses a thin web UI
 that connects to an existing API URL.
 

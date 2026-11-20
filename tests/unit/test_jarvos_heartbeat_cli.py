@@ -6,7 +6,7 @@ import tempfile
 import unittest
 from contextlib import redirect_stdout
 
-from jarvos.interfaces.cli import heartbeat as heartbeat_cli
+from tests.helpers import legacy_heartbeat as heartbeat_cli
 from jarvos.infrastructure.storage.heartbeat_state import state_path
 
 
@@ -14,7 +14,7 @@ class JarvosHeartbeatCliTest(unittest.TestCase):
     def _run_cli(self, argv):
         buffer = io.StringIO()
         with redirect_stdout(buffer):
-            exit_code = heartbeat_cli.main(argv)
+            exit_code = heartbeat_cli._compatibility_main(argv)
         return exit_code, buffer.getvalue()
 
     def test_one_shot_allowed_action(self):

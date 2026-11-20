@@ -3,7 +3,7 @@ import os
 import tempfile
 import unittest
 
-from jarvos.application.agent_smith.intake import handle_event
+from tests.helpers.legacy.intake import handle_event
 from jarvos.infrastructure.storage.data_access.data_core import get_record
 from jarvos.domain.consent.preferences import PreferenceProfile
 from jarvos.infrastructure.storage.preferences import save_preferences

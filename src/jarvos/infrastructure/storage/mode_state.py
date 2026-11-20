@@ -1,4 +1,4 @@
-from jarvos.paths import repository_path
+from jarvos.paths import check_runtime_path, runtime_directory
 
 import json
 import os
@@ -9,14 +9,11 @@ from jarvos.domain.consent.mode_types import Modes
 
 
 def _runtime_dir() -> str:
-    return os.environ.get(
-        "OMNISYSTEM_RUNTIME_DIR",
-        repository_path('omnisystem/.runtime'),
-    )
+    return runtime_directory('omnisystem/.runtime')
 
 
 def _state_path() -> str:
-    return os.path.join(_runtime_dir(), "mode", "state.json")
+    return str(check_runtime_path(os.path.join(_runtime_dir(), "mode", "state.json")))
 
 
 def get_mode() -> str:

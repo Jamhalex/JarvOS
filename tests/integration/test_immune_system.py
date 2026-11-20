@@ -6,7 +6,7 @@ import time
 import unittest
 import urllib.request
 
-from jarvos.governance.consent_audit import create_consent
+from tests.helpers.legacy.consent_audit import create_consent
 from jarvos.infrastructure.storage.data_access.data_core import append_features
 from tests.helpers.runtime import init_runtime_security
 
@@ -30,12 +30,13 @@ class ImmuneSystemIntegrationTest(unittest.TestCase):
                 for name in files:
                     os.remove(os.path.join(root, name))
         env = os.environ.copy()
+        env["PYTHONPATH"] = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
         env["OMNISYSTEM_RUNTIME_DIR"] = runtime_dir
         env["OMNISYSTEM_PORT"] = "7816"
         init_runtime_security(runtime_dir, with_tls=True)
         context = ssl._create_unverified_context()
         server = subprocess.Popen(
-            ["python3", "-m", "jarvos.interfaces.api.dashboard"],
+            ["python3", "-m", "tests.helpers.airlock_dashboard"],
             env=env,
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,

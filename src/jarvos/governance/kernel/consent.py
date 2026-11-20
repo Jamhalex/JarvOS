@@ -4,35 +4,26 @@ JarvOS Kernel: Consent Registry
 Stores consent receipts for data access and supports revocation.
 """
 
-import json
-import os
 import time
 from secrets import token_hex
 from typing import Any, Dict, List, Tuple
 
+from jarvos.governance.ports import EvidenceMapStore
+
 
 class ConsentRegistry:
-    def __init__(self, store_path: str = "logs/consent_store.json"):
-        self.store_path = store_path
+    def __init__(self, *, store: EvidenceMapStore):
+        self.store = store
         self._records: Dict[str, Dict[str, Any]] = {}
         self._load()
 
     # ---------- Persistence ----------
 
     def _load(self):
-        try:
-            if os.path.exists(self.store_path):
-                with open(self.store_path, "r", encoding="utf-8") as f:
-                    self._records = json.load(f)
-            else:
-                self._records = {}
-        except Exception:
-            self._records = {}
+        self._records = self.store.load()
 
     def _save(self):
-        os.makedirs(os.path.dirname(self.store_path), exist_ok=True)
-        with open(self.store_path, "w", encoding="utf-8") as f:
-            json.dump(self._records, f)
+        self.store.save(self._records)
 
     # ---------- Consent receipts ----------
 

@@ -1,4 +1,4 @@
-from jarvos.paths import repository_path
+from jarvos.paths import check_runtime_path, runtime_directory
 
 import json
 import os
@@ -7,27 +7,26 @@ from base64 import urlsafe_b64decode, urlsafe_b64encode
 from datetime import datetime, timezone
 from typing import Any, Dict, List
 
-from jarvos.infrastructure.storage.crypto import decrypt_bytes, encrypt_bytes, load_required_key
+from jarvos.infrastructure.storage.crypto import decrypt_bytes, encrypt_bytes
 from jarvos.infrastructure.storage.access_guard import require_access
+from jarvos.infrastructure.storage.runtime_root import load_data_core_key
 
 
 def _runtime_dir() -> str:
-    return os.environ.get(
-        "OMNISYSTEM_RUNTIME_DIR",
-        repository_path('omnisystem/.runtime'),
-    )
+    return runtime_directory('omnisystem/.runtime')
 
 
 def _path() -> str:
-    return os.path.join(_runtime_dir(), "data_core", "derived", "memory_log.jsonl.enc")
+    return str(check_runtime_path(os.path.join(_runtime_dir(), "data_core", "derived", "memory_log.jsonl.enc")))
 
 
 def _key_path() -> str:
-    return os.path.join(_runtime_dir(), "keys", "data_core.key")
+    return str(check_runtime_path(os.path.join(_runtime_dir(), "keys", "data_core.key")))
 
 
 def _load_key() -> bytes:
-    return load_required_key(_key_path())
+    path = _key_path()
+    return load_data_core_key(path)
 
 
 def _encrypt_entry(entry: Dict[str, Any]) -> str:

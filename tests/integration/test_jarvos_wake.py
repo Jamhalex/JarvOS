@@ -7,10 +7,10 @@ import time
 import unittest
 import urllib.request
 
-from jarvos.governance.consent_audit import create_consent
-from jarvos.application.action_authorization import evaluate_action
+from tests.helpers.legacy.consent_audit import create_consent
+from tests.helpers.legacy.action_authorization import evaluate_action
 from jarvos.domain.actions.runtime_contracts import ActionRequest, QueryRequest
-from jarvos.application.query_composition import respond
+from tests.helpers.legacy.query_composition import respond
 from tests.helpers.runtime import init_runtime_security
 
 
@@ -32,7 +32,7 @@ class JarvosWakeIntegrationTest(unittest.TestCase):
         env["OMNISYSTEM_PORT"] = port
         init_runtime_security(runtime_dir, with_tls=True)
         return subprocess.Popen(
-            ["python3", "-m", "jarvos.interfaces.api.dashboard"],
+            ["python3", "-m", "tests.helpers.legacy_dashboard"],
             env=env,
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,

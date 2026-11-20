@@ -1,5 +1,7 @@
 # Omnisystem Operational Flows
 
+> Historical action and confirmation flows. The installed legacy event client and listener refuse these operations. See the [current operation inventory](../architecture/OPERATION_INVENTORY.md).
+
 This document shows the main action flows with concrete CLI and HTTP examples.
 
 ## 1) Level 1 action flow (immediate execution)

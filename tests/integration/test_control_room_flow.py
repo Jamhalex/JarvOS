@@ -32,7 +32,7 @@ class ControlRoomFlowTest(unittest.TestCase):
         init_runtime_security(runtime_dir, with_tls=True)
         context = ssl._create_unverified_context()
         server = subprocess.Popen(
-            ["python3", "-m", "jarvos.interfaces.api.dashboard"],
+            ["python3", "-m", "tests.helpers.legacy_dashboard"],
             env=env,
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,

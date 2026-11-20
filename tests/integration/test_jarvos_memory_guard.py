@@ -3,7 +3,7 @@ import tempfile
 import unittest
 
 from jarvos.domain.actions.runtime_contracts import QueryRequest
-from jarvos.application.query_composition import respond
+from tests.helpers.legacy.query_composition import respond
 from tests.helpers.runtime import init_runtime_security
 
 

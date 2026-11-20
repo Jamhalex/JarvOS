@@ -1,10 +1,12 @@
-from jarvos.paths import repository_path
+from jarvos.paths import runtime_directory
 
 import os
 import secrets
 from typing import Any, Dict, Optional
 
 from jarvos.infrastructure.storage.audit_journal import log_audit
+from jarvos.infrastructure.storage.key_custody import KeyPurpose
+from jarvos.infrastructure.storage.runtime_root import read_runtime_key
 
 ALLOWED_CALLERS = {
     "core",
@@ -20,10 +22,7 @@ ALLOWED_CALLERS = {
 
 
 def _runtime_dir() -> str:
-    return os.environ.get(
-        "OMNISYSTEM_RUNTIME_DIR",
-        repository_path('omnisystem/.runtime'),
-    )
+    return runtime_directory('omnisystem/.runtime')
 
 
 def _token_path() -> str:
@@ -34,6 +33,9 @@ def load_core_access_token() -> str:
     path = _token_path()
     if not os.path.exists(path):
         raise RuntimeError("Core access token missing (runtime/keys/core_access.token)")
+    material = read_runtime_key(path, KeyPurpose.CORE_ACCESS)
+    if material is not None:
+        return material.decode("ascii").strip()
     with open(path, "r", encoding="utf-8") as f:
         return f.read().strip()
 

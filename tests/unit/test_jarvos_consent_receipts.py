@@ -5,9 +5,9 @@ import os
 import tempfile
 import unittest
 
-from jarvos.governance import consent_audit
+from tests.helpers.legacy import consent_audit
 from jarvos.application.heartbeat import HeartbeatRequest
-from jarvos.application.heartbeat_composition import run_heartbeat
+from tests.helpers.legacy.heartbeat_composition import run_heartbeat
 from jarvos.application.registry import ActionRegistry
 
 

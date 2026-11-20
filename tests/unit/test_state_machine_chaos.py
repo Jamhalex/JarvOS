@@ -1,6 +1,6 @@
 import copy
 
-from jarvos.application.lifecycle import build_state_machine
+from tests.helpers.legacy_lifecycle import build_state_machine
 from jarvos.infrastructure.storage import lifecycle as lifecycle_store, records
 from jarvos.governance.kernel import state_machine as sm
 

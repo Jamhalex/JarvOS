@@ -1,0 +1,11 @@
+# Offline candidate installation
+
+The supported engineering candidate uses Ubuntu 24.04 LTS x86-64, CPython 3.12 and the approved offline wheelhouse. WSL remains a development environment. This procedure installs candidate code in an isolated environment and supports disposable verification. A native owner installation still requires separate approval and qualification. [Release boundary](../architecture/RELEASE_BOUNDARY.md), [Offline build and installation](OFFLINE_BUILD.md)
+
+1. Verify the locked dependency inputs and build the candidate offline in two disposable environments. Compare the wheel hashes and run the installed entry point, dependency, refusal and resource checks from unrelated working directories. Wheel installation copies code and immutable resources. It leaves the application's runtime directory absent.
+2. For integration verification, explicitly compose `FixtureBootstrap` from the installed Python package. Use a fresh private temporary directory named with the prefix `jarvos-bootstrap-fixture-` and a fresh 32-byte recovery key held outside that directory. Call `initialize()` in the fixture harness. The resulting `jarvos` child holds synthetic credentials and ownerless canonical genesis state. Keep the workspace disposable and separate from the native runtime root.
+3. Verify the result using the fixture's explicit path policy and the runtime validator. The installed launchers use the native account's canonical root and cannot select a fixture by setting `OMNISYSTEM_RUNTIME_DIR`. Preserve any unrelated historical stores untouched. [Runtime root contract](../architecture/RUNTIME_ROOT_CONTRACT.md)
+4. Owner enrollment is a separate governed operation. Fixture initialization creates no owner, session, consent or permission, and this verification leaves enrollment unexercised.
+5. Ordinary runtime startup validates an already initialized installation before protected access. An absent, incomplete or unsafe installation requires a separate approved action. [Installation recovery](INSTALLATION_RECOVERY.md)
+
+Treat the local fixture certificate as test material and keep it out of system trust stores. The distribution manifest labels the wheel as an engineering candidate. The Tauri desktop candidate has separate build and deployment gates. [Bootstrap implementation](../architecture/BOOTSTRAP_IMPLEMENTATION.md)

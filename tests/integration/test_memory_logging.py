@@ -6,9 +6,9 @@ import time
 import unittest
 import urllib.request
 
-from jarvos.application.agent_smith.intake import handle_event
-from jarvos.governance.consent_audit import create_consent
-from jarvos.application.query_composition import respond
+from tests.helpers.legacy.intake import handle_event
+from tests.helpers.legacy.consent_audit import create_consent
+from tests.helpers.legacy.query_composition import respond
 from jarvos.domain.actions.runtime_contracts import QueryRequest
 from tests.helpers.runtime import init_runtime_security
 
@@ -37,7 +37,7 @@ class MemoryLoggingIntegrationTest(unittest.TestCase):
         init_runtime_security(runtime_dir, with_tls=True)
         context = ssl._create_unverified_context()
         server = subprocess.Popen(
-            ["python3", "-m", "jarvos.interfaces.api.dashboard"],
+            ["python3", "-m", "tests.helpers.legacy_dashboard"],
             env=env,
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
@@ -95,7 +95,7 @@ class MemoryLoggingIntegrationTest(unittest.TestCase):
         init_runtime_security(runtime_dir, with_tls=True)
         context = ssl._create_unverified_context()
         server = subprocess.Popen(
-            ["python3", "-m", "jarvos.interfaces.api.dashboard"],
+            ["python3", "-m", "tests.helpers.legacy_dashboard"],
             env=env,
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,

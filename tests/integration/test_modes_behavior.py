@@ -2,7 +2,7 @@ import os
 import tempfile
 import unittest
 
-from jarvos.application.agent_smith.intake import handle_event
+from tests.helpers.legacy.intake import handle_event
 from jarvos.infrastructure.storage.mode_state import set_mode
 from tests.helpers.runtime import init_runtime_security
 

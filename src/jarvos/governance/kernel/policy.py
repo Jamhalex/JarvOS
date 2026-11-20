@@ -148,3 +148,30 @@ class PolicyEngine:
             allowed=True,
             reason="Policy check passed"
         )
+
+
+
+def evaluate_folder_policy(event, consent_id, actor_role, consent_scope, mode):
+    result = evaluate_event(event, consent_id, actor_role, consent_scope)
+    decision = result["decision"]
+    mode = mode()
+    confidence = event["confidence"]
+    if mode == "NANNY":
+        if decision == "ALLOW" and confidence < 0.8:
+            decision = "DEGRADE"
+        if decision in ("ALLOW", "DEGRADE") and confidence < 0.6:
+            decision = "REFUSE"
+    if mode == "FREE" and decision == "DEGRADE" and confidence >= 0.6:
+        decision = "ALLOW"
+    if mode == "copy":
+        scope = consent_scope.lower()
+        if "vault_copy" not in scope:
+            decision = "REFUSE"
+            result["reason"] = "Copy mode requires vault_copy consent scope"
+        if confidence < 0.8:
+            decision = "REFUSE"
+            result["reason"] = "Insufficient confidence for copy mode"
+        if any(tag not in scope for tag in event["payload"]["sensitivity_tags"]):
+            decision = "REFUSE"
+            result["reason"] = "Sanctuary tag requires explicit consent scope"
+    return {**result, "decision": decision}

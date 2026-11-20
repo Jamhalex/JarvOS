@@ -1,5 +1,7 @@
 # JarvOS Desktop - Tauri 2 MVP
 
+> Development notes for the selected Tauri 2 candidate. The current Rust host injects an API URL and displays the window. Sidecar supervision, owner handoff and release TLS remain Pass 12 work. See the [desktop source audit](../../../docs/architecture/RELEASE_BOUNDARY.md#tauri-2-source-audit-and-pass-12-backlog).
+
 Tauri app that launches the Python API backend as a sidecar process and waits
 for `/health` before showing the window.
 

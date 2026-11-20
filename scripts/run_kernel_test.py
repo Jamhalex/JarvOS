@@ -1,24 +1,11 @@
-from jarvos.application.event_bus import EventBus
-from jarvos.governance.kernel.gate import ActionGate
+"""Run the legacy kernel demonstration using a temporary synthetic audit store."""
 
-
-def on_executed(payload):
-    print("✅ EXECUTED:", payload)
-
-
-def on_refused(payload):
-    print("⛔ REFUSED:", payload)
+from pathlib import Path
+import subprocess
+import sys
 
 
 if __name__ == "__main__":
-    bus = EventBus()
-    gate = ActionGate(bus)
-
-    bus.subscribe("ACTION_EXECUTED", on_executed)
-    bus.subscribe("ACTION_REFUSED", on_refused)
-
-    # Test 1: valid action
-    bus.publish("ACTION_REQUESTED", {"name": "FOCUS_START", "privilege_level": 1})
-
-    # Test 2: invalid action (missing privilege)
-    bus.publish("ACTION_REQUESTED", {"name": "DELETE_ALL_MEMORY"})
+    root = Path(__file__).resolve().parents[1]
+    result = subprocess.run([sys.executable, "-m", "tests.helpers.legacy.kernel_demo"], cwd=root, check=False)
+    raise SystemExit(result.returncode)

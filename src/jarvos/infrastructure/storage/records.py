@@ -1,47 +1,45 @@
-from jarvos.paths import repository_path
+from jarvos.paths import check_runtime_path, installed_runtime, runtime_directory
 
 import copy
 import json
 import os
+import tempfile
 from base64 import urlsafe_b64decode, urlsafe_b64encode
 from datetime import datetime, timezone
 from typing import Any, Dict
 
 from jarvos.infrastructure.storage.audit_journal import log_audit
-from jarvos.infrastructure.storage.crypto import decrypt_bytes, encrypt_bytes, load_required_key
+from jarvos.infrastructure.storage.crypto import decrypt_bytes, encrypt_bytes
 from jarvos.infrastructure.storage.access_guard import require_access
 from jarvos.infrastructure.storage.hashing import sha256_bytes
+from jarvos.infrastructure.storage.runtime_root import load_data_core_key
 
 
 def _runtime_dir() -> str:
-    return os.environ.get(
-        "OMNISYSTEM_RUNTIME_DIR",
-        repository_path('.runtime'),
-    )
+    return runtime_directory('.runtime')
 
 
 def _ensure_runtime() -> str:
     runtime_dir = _runtime_dir()
-    os.makedirs(runtime_dir, exist_ok=True)
-    items_dir = os.path.join(runtime_dir, "data_core", "items")
-    os.makedirs(items_dir, exist_ok=True)
-    index_dir = os.path.join(runtime_dir, "data_core", "index")
-    os.makedirs(index_dir, exist_ok=True)
-    os.makedirs(os.path.join(index_dir, "by_type"), exist_ok=True)
-    os.makedirs(os.path.join(index_dir, "by_source"), exist_ok=True)
+    for subdirectory in ("data_core/items", "data_core/index/by_type", "data_core/index/by_source"):
+        path = os.path.join(runtime_dir, subdirectory)
+        if installed_runtime():
+            check_runtime_path(path, directory=True, required=True)
+        else:
+            os.makedirs(path, exist_ok=True)
     return runtime_dir
 
 
 def _manifest_path(runtime_dir: str) -> str:
-    return os.path.join(runtime_dir, "data_core", "manifest.jsonl.enc")
+    return str(check_runtime_path(os.path.join(runtime_dir, "data_core", "manifest.jsonl.enc")))
 
 
 def _master_key_path(runtime_dir: str) -> str:
-    return os.path.join(runtime_dir, "keys", "data_core.key")
+    return str(check_runtime_path(os.path.join(runtime_dir, "keys", "data_core.key")))
 
 
 def _load_key(runtime_dir: str) -> bytes:
-    return load_required_key(_master_key_path(runtime_dir))
+    return load_data_core_key(_master_key_path(runtime_dir))
 
 
 def _canonical_json(record: Dict[str, Any]) -> str:
@@ -61,17 +59,17 @@ def _record_id(record: Dict[str, Any]) -> str:
     return sha256_bytes(canonical.encode("utf-8"))
 
 
-def _append_manifest(runtime_dir: str, record: Dict[str, Any]) -> None:
+def _append_manifest(runtime_dir: str, record: Dict[str, Any], *, reconcile=False) -> None:
     entry = {
         "record_id": record.get("record_id"),
         "event_type": record.get("event_type"),
         "source": record.get("source"),
         "ingested_at": record.get("provenance", {}).get("ingested_at"),
     }
-    _append_encrypted_jsonl(_manifest_path(runtime_dir), entry, runtime_dir)
+    _append_encrypted_jsonl(_manifest_path(runtime_dir), entry, runtime_dir, reconcile=reconcile)
 
 
-def _append_index(runtime_dir: str, record: Dict[str, Any]) -> None:
+def _append_index(runtime_dir: str, record: Dict[str, Any], *, reconcile=False) -> None:
     event_type = str(record.get("event_type", ""))
     source = str(record.get("source", ""))
     entry = {
@@ -82,12 +80,12 @@ def _append_index(runtime_dir: str, record: Dict[str, Any]) -> None:
         path = os.path.join(
             runtime_dir, "data_core", "index", "by_type", f"{event_type}.jsonl.enc"
         )
-        _append_encrypted_jsonl(path, entry, runtime_dir)
+        _append_encrypted_jsonl(path, entry, runtime_dir, reconcile=reconcile)
     if source:
         path = os.path.join(
             runtime_dir, "data_core", "index", "by_source", f"{source}.jsonl.enc"
         )
-        _append_encrypted_jsonl(path, entry, runtime_dir)
+        _append_encrypted_jsonl(path, entry, runtime_dir, reconcile=reconcile)
 
 
 def _encrypt_json(runtime_dir: str, obj: Dict[str, Any]) -> bytes:
@@ -102,18 +100,31 @@ def _decrypt_json(runtime_dir: str, payload: bytes) -> Dict[str, Any]:
     return json.loads(plaintext.decode("utf-8"))
 
 
-def _append_encrypted_jsonl(path: str, entry: Dict[str, Any], runtime_dir: str) -> None:
+def _append_encrypted_jsonl(path: str, entry: Dict[str, Any], runtime_dir: str, *, reconcile=False) -> None:
+    check_runtime_path(path)
+    if reconcile and os.path.exists(path):
+        with open(path, encoding="utf-8") as stream:
+            for line in stream:
+                if line.strip():
+                    previous = _decrypt_json(runtime_dir, urlsafe_b64decode(line))
+                    if previous.get("record_id") == entry["record_id"]:
+                        return
     os.makedirs(os.path.dirname(path), exist_ok=True)
     ciphertext = _encrypt_json(runtime_dir, entry)
     with open(path, "a", encoding="utf-8") as f:
         f.write(urlsafe_b64encode(ciphertext).decode("utf-8") + "\n")
+        if reconcile:
+            f.flush()
+            os.fsync(f.fileno())
 
 
 def _item_path(runtime_dir: str, record_id: str) -> str:
-    return os.path.join(runtime_dir, "data_core", "items", f"{record_id}.json.enc")
+    return str(check_runtime_path(os.path.join(runtime_dir, "data_core", "items", f"{record_id}.json.enc")))
 
 
-def store_record(record: Dict[str, Any], access_token: str = "", caller: str = "core") -> str:
+def store_record(
+    record: Dict[str, Any], access_token: str = "", caller: str = "core", *, reconcile=False
+) -> str:
     require_access(access_token, "write", "data_core.record", caller, {"event_type": record.get("event_type")})
     runtime_dir = _ensure_runtime()
     record_copy = copy.deepcopy(record)
@@ -131,6 +142,12 @@ def store_record(record: Dict[str, Any], access_token: str = "", caller: str = "
 
     record_path = _item_path(runtime_dir, record_id)
     if os.path.exists(record_path):
+        if reconcile:
+            with open(record_path, "rb") as stream:
+                existing = _decrypt_json(runtime_dir, stream.read())
+            _append_manifest(runtime_dir, existing, reconcile=True)
+            _append_index(runtime_dir, existing, reconcile=True)
+            return record_id
         log_audit(
             what=f"DEDUPE:{record_id}",
             why="Record already stored",
@@ -143,11 +160,23 @@ def store_record(record: Dict[str, Any], access_token: str = "", caller: str = "
         return record_id
 
     encrypted = _encrypt_json(runtime_dir, record_copy)
-    with open(record_path, "wb") as f:
-        f.write(encrypted)
+    if reconcile:
+        fd, temporary = tempfile.mkstemp(dir=os.path.dirname(record_path), prefix=".transition-")
+        try:
+            with os.fdopen(fd, "wb") as stream:
+                stream.write(encrypted)
+                stream.flush()
+                os.fsync(stream.fileno())
+            os.replace(temporary, record_path)
+        finally:
+            if os.path.exists(temporary):
+                os.unlink(temporary)
+    else:
+        with open(record_path, "wb") as stream:
+            stream.write(encrypted)
 
-    _append_manifest(runtime_dir, record_copy)
-    _append_index(runtime_dir, record_copy)
+    _append_manifest(runtime_dir, record_copy, reconcile=reconcile)
+    _append_index(runtime_dir, record_copy, reconcile=reconcile)
     return record_id
 
 

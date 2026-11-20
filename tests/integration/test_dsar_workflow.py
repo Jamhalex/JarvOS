@@ -5,7 +5,7 @@ import unittest
 
 from jarvos.application.dsar.templates import generate_dsar_template
 from jarvos.infrastructure.storage.dsar import get_case
-from jarvos.application.dsar.workflow import create_dsar_case, ingest_export
+from tests.helpers.legacy.workflow import create_dsar_case, ingest_export
 from jarvos.domain.consent.identity_profile import IdentityProfile
 from jarvos.infrastructure.storage.identity_profile import save_profile
 from tests.helpers.runtime import init_runtime_security

@@ -7,7 +7,7 @@ import tempfile
 import unittest
 from contextlib import redirect_stdout
 
-from jarvos.interfaces.cli import heartbeat as heartbeat_cli
+from tests.helpers import legacy_heartbeat as heartbeat_cli
 
 
 EXPECTED_KEYS = {
@@ -27,7 +27,7 @@ class JarvosOperatorModeTest(unittest.TestCase):
     def _run_cli(self, argv):
         buffer = io.StringIO()
         with redirect_stdout(buffer):
-            exit_code = heartbeat_cli.main(argv)
+            exit_code = heartbeat_cli._compatibility_main(argv)
         return exit_code, buffer.getvalue()
 
     def test_json_schema_keys_allow(self):

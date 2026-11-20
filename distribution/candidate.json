@@ -1,0 +1,6 @@
+{
+  "product_version": "0.1.1-mvp",
+  "python_version": "0.1.1+mvp",
+  "profile": "ubuntu-24.04-x86-64-python-3.12",
+  "status": "engineering-candidate"
+}

@@ -1,15 +1,13 @@
-from jarvos.paths import installed_resource, repository_path
+from jarvos.paths import check_runtime_path, installed_resource, installed_runtime, runtime_directory
 
 import json
 import os
+import re
 from typing import Any, Dict
 
 
 def _runtime_dir() -> str:
-    return os.environ.get(
-        "OMNISYSTEM_RUNTIME_DIR",
-        repository_path('omnisystem/packages/.runtime'),
-    )
+    return runtime_directory('omnisystem/packages/.runtime')
 
 
 def _packs_dir() -> str:
@@ -17,10 +15,12 @@ def _packs_dir() -> str:
 
 
 def _active_pack_path() -> str:
-    return os.path.join(_runtime_dir(), "policy", "active_pack.json")
+    return str(check_runtime_path(os.path.join(_runtime_dir(), "policy", "active_pack.json")))
 
 
 def load_pack(name: str) -> Dict[str, Any]:
+    if installed_runtime() and (not isinstance(name, str) or not re.fullmatch(r"[a-z0-9_]+", name)):
+        raise PermissionError("Invalid installed policy pack selector")
     path = os.path.join(_packs_dir(), f"{name}.json")
     if not os.path.exists(path):
         raise FileNotFoundError(f"Policy pack not found: {name}")

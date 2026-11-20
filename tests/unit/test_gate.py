@@ -1,9 +1,10 @@
+from jarvos.infrastructure.storage.governance_json import GovernanceJSONStore
 import os
 import tempfile
 import unittest
 
 from jarvos.application.event_bus import EventBus
-from jarvos.governance.kernel.gate import ActionGate
+from tests.helpers.legacy.gate import ActionGate
 
 
 class EventRecorder:
@@ -30,11 +31,11 @@ class ActionGateTestCase(unittest.TestCase):
             self.bus,
             audit_log_path=os.path.join(self.tempdir.name, "audit.log"),
         )
-        self.gate.confirm.store_path = os.path.join(self.tempdir.name, "confirm_store.json")
+        self.gate.confirm.store = GovernanceJSONStore(lambda: os.path.join(self.tempdir.name, "confirm_store.json"))
         self.gate.confirm._records = {}
         self.gate.confirm.level3_delay_seconds = 0
         self.gate.confirm._save()
-        self.gate.consent.store_path = os.path.join(self.tempdir.name, "consent_store.json")
+        self.gate.consent.store = GovernanceJSONStore(lambda: os.path.join(self.tempdir.name, "consent_store.json"))
         self.gate.consent._records = {}
         self.gate.consent._save()
 

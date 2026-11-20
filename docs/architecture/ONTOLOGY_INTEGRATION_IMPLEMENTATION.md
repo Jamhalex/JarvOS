@@ -1,0 +1,37 @@
+# Architecture Pass 5F.1 · Canonical ontology transaction integration
+
+**Scope · Isolated synthetic integration.** The coordinator is unwired. Test composition supplies the lifecycle lock and snapshot, an enrolled synthetic owner, exact scope and evidence resolution, a policy revision, a temporary canonical database and a witness double. This work adds no production registry entries, routes, workers, migration or external execution. [Governance design](ONTOLOGY_GOVERNANCE_DESIGN.md), [Enforcement specification](ENFORCEMENT_SPECIFICATION.md), [Pass 4 verification](ARCHITECTURE_VERIFICATION.md), [Persistence implementation](ONTOLOGY_PERSISTENCE_IMPLEMENTATION.md)
+
+## Transaction guarantees
+
+- **One SQLite transaction.** The ontology adapter borrows the canonical enforcement connection with foreign keys enabled. Claim and evidence versions, supersessions, tombstones, revisions, confirmation consumption, local claim outcome, deduplication, audit and outbox records commit together. Existing standalone persistence and canonical operations retain their normal entry points.
+- **Lock order.** The coordinator takes the lifecycle writer lock before canonical SQLite and then invokes the independent witness. It keeps the lifecycle lock through witness finalization and the final release check. The canonical withdrawal and system revocation entry points do not take the ontology witness or require the ontology key. A canonical change outside the witnessed coordinator makes its previous commitment stale and closes ontology access.
+- **Current authority.** The synthetic bridge checks canonical owner session provenance and the valid OPERATIONAL lifecycle snapshot. An exact canonical operation receipt binds the operation, phase, request fingerprint, partition, requested and visible resources, purpose, scopes and basis mapping. Each basis is checked against its current canonical source receipt. The application checks visible resources, evidence dependencies and retention. Expected ontology and privacy revisions guard persistence. The synthetic bridge refuses terminal-state ontology operations and event publication.
+- **Confirmation and retry.** Synthetic preview requires explicit declaration and confirmation for mutation. It issues a Level 2 challenge with exact receipt binding, lifecycle and policy revision, ontology revision and privacy frontier. The challenge is validated and consumed once in the mutation transaction. A local ontology write records the canonical claim outcome without invoking a handler. Logical suppression uses separate fixture eligibility and its own one-time intent, with no operational claim. Exact retries can return the original correlation only with current authorization and visibility. A changed request cannot inherit the original decision or challenge.
+- **Guarded release.** Reads commit the canonical authorization audit before disclosure, then recheck the witness and re-evaluate the exact projection under current authority, retention and privacy rules. If the projection can no longer be released, the coordinator attempts to append a linked withholding disposition. Where that append is unavailable, the prior entry establishes authorization only and leaves delivery unproven.
+- **Canonical audit.** Canonical journal rows carry the same correlation as the ontology intent and outbox where applicable. Encrypted detail rows link to canonical audit IDs and record the operation disposition, keyed request fingerprint and relevant revisions. The journal failure regression verifies rollback of the ontology write, challenge consumption, claim, audit detail and outbox. No downstream publisher or audit projection worker runs.
+
+## Witness contract and recovery
+
+The replaceable `RollbackWitness` port exposes initialization, inspection, preparation and finalization of dataset-bound commitments. This prototype computes a deterministic commitment of the canonical and ontology database rows and schema, authoritative lifecycle snapshot and injected policy revision. The witness state is separate from the database restore set.
+
+1. Verify the current database generation against the witness. If a preparation is outstanding, finalize only when the database contains its exact candidate and the witness identifies its exact predecessor.
+2. Derive the candidate from the uncommitted canonical transaction. Prepare it in the witness and verify the preparation is observable before SQLite commit. Recheck authority and deadlines after preparation.
+3. Commit the SQLite candidate and finalize the witness. Verify the finalized state and database commitment before releasing any protected result.
+4. If SQLite commits and finalization fails, an exact matching candidate can be finalized after reopening without a second mutation or audit decision. If SQLite does not commit after preparation, or the database is replaced by a stale copy, leave the profile closed. This prototype provides no procedure to clear a stranded preparation or certify continuity through a gap.
+
+The test witness retains state in memory independently of SQLite and survives coordinator reconstruction in the fixture. It is neither a durable platform witness nor a proof against restoring the witness itself. With reported witness unavailability, no ontology result is released. Tests prove the canonical withdrawal and system revocation paths remain available and that their changes prevent the prior ontology commitment from being reused.
+
+## Production activation blockers
+
+- Verify an independently rollback-resistant witness, trusted continuity across restart and outage, witnessed custody changes, and an owner-verified reconciliation procedure for stranded or divergent generations. Whole-store commitments are a prototype and need a bounded production design.
+- Review lock coverage for all canonical writers and policy sources. The synthetic profile closes on any out-of-band canonical change. A production profile needs a verified way to incorporate those changes without weakening existing owner authority.
+- Approve production operation registrations, trusted native consent and confirmation ceremonies, and any terminal privacy handler. The fixture uses a Level 2 ceremony for logical suppression and does not implement an irreversible deletion flow.
+- Provide the approved key custody, rotation and recovery profile, privacy eligibility and hold proofs, retention completion, physical erasure or anonymization policy, and backup copy inventory. This pass only withholds synthetic data.
+- Verify canonical audit projection and reconciliation under failures and prove production acceptance across independent processes and platform storage. Outbox records are inert and no event replay capability is enabled by this integration.
+
+## Validation
+
+The unchanged baseline reproduced **267 passed, 0 failed, 0 skipped** in an isolated Python 3.12 checkout. The final suite reported **280 passed, 0 failed, 0 skipped**. Both runs emitted 114 preexisting deprecation warnings. The 13 synthetic integration cases cover concurrent corrections and withdrawal, exact confirmation, durable idempotency, canonical audit rollback, read expiry at finalization, interruptions before and after SQLite commit, stale database generations, witness failure, terminal revocation independence, and confirmed logical suppression.
+
+Both root charters are unchanged. No owner data was imported, no external execution occurred, and nothing was committed or pushed. Pass 5F.1 stops for architectural review.

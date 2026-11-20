@@ -1,4 +1,4 @@
-from jarvos.paths import repository_path
+from jarvos.paths import runtime_directory
 
 import json
 import os
@@ -8,10 +8,7 @@ from jarvos.infrastructure.storage.audit_journal import log_audit
 
 
 def _runtime_dir() -> str:
-    return os.environ.get(
-        "OMNISYSTEM_RUNTIME_DIR",
-        repository_path('omnisystem/.runtime'),
-    )
+    return runtime_directory('omnisystem/.runtime')
 
 
 def _read_jsonl(path: str) -> List[Dict[str, Any]]:

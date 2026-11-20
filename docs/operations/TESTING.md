@@ -1,5 +1,7 @@
 # Omnisystem Testing Checklist
 
+> Historical demo checklist. Its positive event commands are fixture or archival evidence. Use the [current operation inventory](../architecture/OPERATION_INVENTORY.md) and the [development instructions](../../README.md#development).
+
 ## Start the API server
 - `python3 -m jarvos.interfaces.api.event_server`
 

@@ -1,3 +1,4 @@
+from jarvos.infrastructure.storage.governance_json import GovernanceJSONStore
 import os
 import tempfile
 import unittest
@@ -12,7 +13,7 @@ class ConfirmationManagerTestCase(unittest.TestCase):
             manager = ConfirmationManager(
                 ttl_seconds=60,
                 level3_delay_seconds=0,
-                store_path=store_path,
+                store=GovernanceJSONStore(lambda: store_path),
             )
 
             token = manager.create_token(

@@ -2,7 +2,7 @@ import os
 import tempfile
 import unittest
 
-from jarvos.application.lifecycle import build_state_machine
+from tests.helpers.legacy_lifecycle import build_state_machine
 from jarvos.infrastructure.storage.access_guard import load_core_access_token
 from jarvos.governance.kernel.state_machine import GuardError, TransitionError
 from tests.helpers.runtime import init_runtime_security

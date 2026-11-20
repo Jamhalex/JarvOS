@@ -4,7 +4,7 @@ import tempfile
 import unittest
 import zipfile
 
-from jarvos.application.agent_smith.intake import handle_event
+from tests.helpers.legacy.intake import handle_event
 from jarvos.infrastructure.storage.data_access.data_core import get_record
 from jarvos.domain.consent.identity_profile import IdentityProfile
 from jarvos.infrastructure.storage.identity_profile import save_profile
