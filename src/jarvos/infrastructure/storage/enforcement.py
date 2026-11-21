@@ -1,6 +1,6 @@
 """Transactional local evidence and audit backing for the enforcement boundary."""
 
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from hashlib import sha256
 import hmac
 import json
@@ -19,6 +19,9 @@ from jarvos.governance.enforcement import (
 )
 from jarvos.temporal.contract import (ClockStatus, TemporalSource, TimeClassification,
                                       TimeUncertainty, TransactionTemporalContext, assess)
+from jarvos.temporal.frontier import (ContinuityDisposition, ContinuityReason,
+                                     InstallationBinding)
+from jarvos.infrastructure.storage.temporal_frontier import TemporalFrontierRepository
 
 
 _SCHEMA = """
@@ -85,7 +88,8 @@ def _binding(key, operation, phase, resource, purpose, scopes):
 class LocalEnforcementStore:
     def __init__(self, directory, *, clock=time.time, verify_presence=None, enrolled_only=False,
                  require_initialized=False, temporal_source: TemporalSource | None = None,
-                 temporal_validation=False):
+                 temporal_validation=False, durable_temporal_binding: InstallationBinding | None = None,
+                 durable_temporal_root=None, durable_temporal_path_check=None):
         self.directory = Path(directory)
         self.clock = clock
         self.verify_presence = verify_presence
@@ -95,6 +99,21 @@ class LocalEnforcementStore:
         if temporal_validation and temporal_source is None:
             raise ValueError("Temporal validation requires an explicit source")
         self.temporal_validation = temporal_validation
+        self.durable_temporal_binding = durable_temporal_binding
+        if durable_temporal_binding is not None:
+            root = Path(durable_temporal_root) if durable_temporal_root is not None else None
+            if (not temporal_validation or not require_initialized
+                    or not isinstance(durable_temporal_binding, InstallationBinding)
+                    or root is None or not root.is_absolute() or root.resolve() != root
+                    or self.directory != root / "governance"
+                    or not callable(durable_temporal_path_check)):
+                raise ValueError("Durable temporal fixture requires a validated installation")
+            # Import here to avoid the runtime-root module's existing schema import cycle.
+            from jarvos.infrastructure.storage.runtime_root import validate_installation
+
+            validate_installation(root, os.getuid(), check=durable_temporal_path_check)
+        elif durable_temporal_root is not None or durable_temporal_path_check is not None:
+            raise ValueError("Durable temporal fixture arguments require an installation binding")
         self._temporal_lock = Lock()
         self._previous_temporal_reading = None
 
@@ -133,7 +152,25 @@ class LocalEnforcementStore:
             if not self.require_initialized:
                 db.executescript(_SCHEMA)
             db.execute("BEGIN IMMEDIATE")
-            if self.temporal_source is None:
+            if self.durable_temporal_binding is not None:
+                repo = TemporalFrontierRepository(db, self.durable_temporal_binding)
+                frontier = repo.load()
+                if frontier.disposition is not ContinuityDisposition.ACTIVE:
+                    raise PermissionError("TEMPORAL_FRONTIER_SUSPENDED")
+                with ExitStack() as stack:
+                    try:
+                        temporal = stack.enter_context(TransactionTemporalContext(self.temporal_source))
+                    except Exception as exc:
+                        self._suspend_durable_time(db, repo, frontier, ContinuityReason.SOURCE_UNAVAILABLE)
+                        raise PermissionError("TEMPORAL_EVIDENCE_UNAVAILABLE") from exc
+                    reason = self._durable_time_reason(frontier.reading, temporal.reading)
+                    if reason is not None:
+                        self._suspend_durable_time(db, repo, frontier, reason)
+                        raise PermissionError("TEMPORAL_EVIDENCE_UNCERTAIN")
+                    repo.stage_accept(frontier, temporal.reading)
+                    with db:
+                        yield db
+            elif self.temporal_source is None:
                 with db:
                     yield db
             else:
@@ -166,6 +203,31 @@ class LocalEnforcementStore:
             if assessment.classification not in {TimeClassification.INITIAL, TimeClassification.CONSISTENT}:
                 raise PermissionError("TEMPORAL_EVIDENCE_UNCERTAIN")
             self._previous_temporal_reading = reading
+
+    @staticmethod
+    def _durable_time_reason(previous, current):
+        if (current.wall_status is not ClockStatus.AVAILABLE
+                or current.monotonic_status is not ClockStatus.AVAILABLE
+                or current.boot_status is not ClockStatus.AVAILABLE
+                or current.uncertainty is not TimeUncertainty.NONE_CLAIMED):
+            return ContinuityReason.SOURCE_UNAVAILABLE
+        classification = assess(previous, current).classification
+        return {
+            TimeClassification.CONSISTENT: None,
+            TimeClassification.WALL_REGRESSION: ContinuityReason.WALL_REGRESSION,
+            TimeClassification.FORWARD_MOVEMENT: ContinuityReason.FORWARD_MOVEMENT,
+            TimeClassification.BOOT_CHANGED: ContinuityReason.BOOT_CHANGED,
+            TimeClassification.ELAPSED_INCONSISTENCY: ContinuityReason.ELAPSED_INCONSISTENCY,
+        }.get(classification, ContinuityReason.SOURCE_UNAVAILABLE)
+
+    @staticmethod
+    def _suspend_durable_time(db, repo, frontier, reason):
+        try:
+            repo.stage_disposition(frontier, ContinuityDisposition.SUSPENDED, reason)
+            db.commit()
+        except (sqlite3.Error, PermissionError):
+            db.rollback()
+            raise PermissionError("TEMPORAL_CONTINUITY_UNAVAILABLE") from None
 
     def _authorization_now(self):
         if not self.temporal_validation:
